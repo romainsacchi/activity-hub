@@ -44,7 +44,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 ; PyInstaller onedir: Inno's ignoreversion copy does not remove stale files.
-; Leftover activity_browser-*.dist-info from earlier stamps makes
+; Leftover activity_hub-*.dist-info from earlier stamps makes
 ; importlib.metadata.version() report an old build id (e.g. YYYYMMDD+sha).
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"

@@ -196,7 +196,7 @@ class HelpMenu(QtWidgets.QMenu):
         self.setTitle("&Help")
 
         self.addAction(
-            qicons.ab, "&About Activity Browser", self.about
+            qicons.hub, "&About Activity Hub", self.about
         )
         self.addAction(
             "&About Qt", lambda: QtWidgets.QMessageBox.aboutQt(app.main_window)
@@ -212,21 +212,22 @@ class HelpMenu(QtWidgets.QMenu):
     def about(self):
         """Displays an 'about' window to the user containing e.g. the version of the AB and copyright info"""
         from activity_browser.bwutils.updates import display_version
+        from activity_browser.info import __version__
 
         text = f"""
-        Activity Browser - a graphical interface for Brightway2.<br><br>
-        Application version: <b>{display_version(version("activity_browser"))}</b><br>
+        Activity Hub - a Brightway desktop hub for life cycle assessment.<br><br>
+        Application version: <b>{display_version(__version__)}</b><br>
         bw2data version: <b>{version("bw2data")}</b><br>
         bw2io version: <b>{version("bw2io")}</b><br>
         bw2calc version: <b>{version("bw2calc")}</b><br><br>
-        All development happens on <a href="https://github.com/LCA-ActivityBrowser/activity-browser">github</a>.<br><br>
+        <a href="https://github.com/romainsacchi/activity-hub">Activity Hub source code</a><br><br>
         For copyright information please see <a href="https://github.com/LCA-ActivityBrowser/activity-browser/blob/main/COPYRIGHT.txt">COPYRIGHT.txt</a>.<br><br>
         For license information please see <a href="https://github.com/LCA-ActivityBrowser/activity-browser/blob/main/LICENSE.txt">LICENSE.txt</a>.<br><br>
         """
 
         about_window = QtWidgets.QMessageBox(parent=app.main_window)
-        about_window.setWindowTitle("About the Activity Browser")
-        about_window.setIconPixmap(qicons.ab.pixmap(QSize(150, 150)))
+        about_window.setWindowTitle("About Activity Hub")
+        about_window.setIconPixmap(qicons.hub.pixmap(QSize(150, 150)))
         about_window.setText(text)
 
         about_window.exec_()

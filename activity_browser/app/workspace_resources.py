@@ -6,6 +6,7 @@ from importlib import metadata
 from qtpy import QtCore, QtGui, QtWidgets
 
 from activity_browser.bwutils.updates import check_workspace_update, display_version
+from activity_browser.info import DISTRIBUTION_NAME
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ WORKSPACE_RESOURCES = {
         "https://github.com/LCA-ActivityBrowser/activity-browser",
         "https://lca-activitybrowser.github.io/activity-browser/",
         "https://github.com/LCA-ActivityBrowser/activity-browser/issues",
-        "activity-browser",
+        DISTRIBUTION_NAME,
         "Version unavailable",
     ),
     "Premise": WorkspaceResources(

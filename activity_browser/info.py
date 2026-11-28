@@ -1,8 +1,9 @@
 from importlib.metadata import PackageNotFoundError, version
 
-# get AB version
+DISTRIBUTION_NAME = "activity-hub"
+
 try:
-    __version__ = version(__package__)
+    __version__ = version(DISTRIBUTION_NAME)
 except PackageNotFoundError:
     __version__ = "0.0.0"
 

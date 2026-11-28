@@ -109,7 +109,7 @@ After packaging, Build Executable runs [`smoke-standalone.sh`](smoke-standalone.
 silent-install the Windows `.exe` (or launch the macOS `.app` binary / Linux
 AppImage), start under `QT_QPA_PLATFORM=offscreen` with
 `AB_SKIP_SETTINGS_ON_STARTUP` / `--no-checks`, and fail if the process exits in
-the first ~90s or if the console line `Activity Browser version:` does not
+the first ~90s or if the console line `Activity Hub version:` does not
 exactly match `AB_VERSION` (the `{PyPI}-stand-alone` stamp). This catches
 splash-then-crash failures and wrong version stamps; it does not cover
 Gatekeeper / SmartScreen Finder UX.
@@ -140,7 +140,7 @@ because `scikit-umfpack` is sdist-only on PyPI. See ADR-0016.
 
 The Windows installer deletes `{app}\_internal` (and the main exe) before copying the
 new onedir tree. Without that, reinstalling over an older stand-alone can leave
-stale `activity_browser-*.dist-info` folders; `importlib.metadata` may then report
+stale `activity_hub-*.dist-info` folders; `importlib.metadata` may then report
 an old build id in the console even though Apps → Installed apps shows the new
 stamp. macOS DMGs replace the whole `.app`, so they do not have this issue.
 

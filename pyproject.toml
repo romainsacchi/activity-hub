@@ -3,12 +3,12 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "activity_browser"
+name = "activity-hub"
 authors = [
     { name = "Bernhard Steubing", email = "b.steubing@cml.leidenuniv.nl" }
 ]
 maintainers = []
-description = "A graphical user interface for brightway2"
+description = "A Brightway desktop hub for life cycle assessment"
 readme = "README.md"
 dynamic = ["version", "license"]
 # Add here all kinds of additional classifiers as defined under
@@ -79,9 +79,8 @@ dependencies = [
 
 
 [project.urls]
-source = "https://github.com/LCA-ActivityBrowser/activity-browser"
-homepage = "https://github.com/LCA-ActivityBrowser/activity-browser"
-tracker = "https://github.com/LCA-ActivityBrowser/activity-browser/issues"
+source = "https://github.com/romainsacchi/activity-hub"
+homepage = "https://github.com/romainsacchi/activity-hub"
 
 [project.optional-dependencies]
 testing = [
@@ -101,7 +100,7 @@ dev = [
 ]
 
 [project.scripts]
-"activity-browser" = "activity_browser:run_activity_browser"
+"activity-hub" = "activity_browser:run_activity_browser"
 
 [tool.pytest.ini_options]
 addopts = "--cov activity_browser --cov-report term-missing --verbose"

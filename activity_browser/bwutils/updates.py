@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from platform import python_version
 from typing import Literal
 
@@ -11,6 +11,9 @@ from packaging.specifiers import SpecifierSet
 from packaging.tags import sys_tags
 from packaging.utils import canonicalize_name, parse_sdist_filename, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
+
+from activity_browser.info import DISTRIBUTION_NAME
+
 InstallChannel = Literal["pip", "conda", "stand-alone"]
 STAND_ALONE_SUFFIX = "-stand-alone"
 GITHUB_RELEASES_PAGE = (
@@ -19,6 +22,8 @@ GITHUB_RELEASES_PAGE = (
 GITHUB_RELEASES_API = (
     "https://api.github.com/repos/LCA-ActivityBrowser/activity-browser/releases"
 )
+HUB_RELEASES_PAGE = "https://github.com/romainsacchi/activity-hub/releases"
+HUB_RELEASES_API = "https://api.github.com/repos/romainsacchi/activity-hub/releases"
 _DOCS = (
     "https://lca-activitybrowser.github.io/activity-browser/"
     "getting-started/installation.html"
@@ -54,6 +59,7 @@ class UpdateCheckResult:
     release_page_url: str | None = None
     docs_url: str | None = None
     error: str | None = None
+    application_name: str = "Activity Browser"
 
 
 @dataclass(frozen=True)
@@ -114,6 +120,7 @@ def check_for_updates(
     current_version: str,
     channel: InstallChannel | None = None,
     timeout: float = 10.0,
+    for_hub: bool = False,
 ) -> UpdateCheckResult:
     channel = channel or detect_install_channel()
     current_base = normalize_base_version(current_version)
@@ -129,23 +136,18 @@ def check_for_updates(
         channel=channel,
         current_display=current_display,
         current_base=current_base,
-        docs_url=docs,
+        docs_url=None if for_hub else docs,
+        application_name="Activity Hub" if for_hub else "Activity Browser",
     )
     if current_base == "0.0.0":
         return base
 
     try:
-        if channel == "stand-alone":
-            return _check_stand_alone(base, timeout)
+        if for_hub or channel == "stand-alone":
+            return _check_github_releases(base, timeout, for_hub=for_hub)
         return _check_registry(base, timeout)
     except Exception as exc:  # noqa: BLE001 — soft failure for startup/UI
-        return UpdateCheckResult(
-            channel=channel,
-            current_display=current_display,
-            current_base=current_base,
-            docs_url=docs,
-            error=str(exc) or _FETCH_ERROR,
-        )
+        return replace(base, error=str(exc) or "Could not fetch latest version")
 
 
 def _check_registry(base: UpdateCheckResult, timeout: float) -> UpdateCheckResult:
@@ -179,34 +181,33 @@ def _check_registry(base: UpdateCheckResult, timeout: float) -> UpdateCheckResul
     )
 
 
-def _check_stand_alone(base: UpdateCheckResult, timeout: float) -> UpdateCheckResult:
+def _check_github_releases(
+    base: UpdateCheckResult, timeout: float, *, for_hub: bool
+) -> UpdateCheckResult:
     import requests
 
-    docs = f"{_DOCS}#stand-alone-installers"
+    release_page = HUB_RELEASES_PAGE if for_hub else GITHUB_RELEASES_PAGE
     response = requests.get(
-        GITHUB_RELEASES_API,
+        HUB_RELEASES_API if for_hub else GITHUB_RELEASES_API,
         timeout=timeout,
         headers={"Accept": "application/vnd.github+json"},
         params={"per_page": 100},
     )
     if response.status_code != 200:
-        return UpdateCheckResult(
-            channel="stand-alone",
-            current_display=base.current_display,
-            current_base=base.current_base,
-            docs_url=docs,
-            release_page_url=GITHUB_RELEASES_PAGE,
-            error=_FETCH_ERROR,
-        )
+        return replace(base, release_page_url=release_page, error="Could not fetch latest release")
 
+    current_v = _parse(base.current_base)
+    stand_alone = base.channel == "stand-alone"
     best_base = best_tag = best_url = None
     best_parsed: Version | None = None
     for release in response.json():
         tag = release.get("tag_name") or ""
-        if not tag.endswith(STAND_ALONE_SUFFIX):
+        if release.get("draft") or stand_alone != tag.endswith(STAND_ALONE_SUFFIX):
             continue
         parsed = _parse(tag)
         if parsed is None:
+            continue
+        if for_hub and parsed.is_prerelease and current_v and not current_v.is_prerelease:
             continue
         if best_parsed is None or parsed > best_parsed:
             best_parsed = parsed
@@ -215,28 +216,19 @@ def _check_stand_alone(base: UpdateCheckResult, timeout: float) -> UpdateCheckRe
             best_url = release.get("html_url")
 
     if best_base is None:
-        return UpdateCheckResult(
-            channel="stand-alone",
-            current_display=base.current_display,
-            current_base=base.current_base,
-            docs_url=docs,
-            release_page_url=GITHUB_RELEASES_PAGE,
-            error="No stand-alone releases found",
+        return replace(
+            base,
+            release_page_url=release_page,
+            error=None if for_hub else "No stand-alone releases found",
         )
 
-    current_v = _parse(base.current_base)
     available = current_v is not None and best_parsed > current_v
-    return UpdateCheckResult(
-        channel="stand-alone",
-        current_display=base.current_display,
-        current_base=base.current_base,
+    return replace(
+        base,
         latest_display=best_tag,
         latest_base=best_base,
         update_available=available,
-        release_page_url=(best_url or GITHUB_RELEASES_PAGE)
-        if available
-        else GITHUB_RELEASES_PAGE,
-        docs_url=docs,
+        release_page_url=(best_url or release_page) if available else release_page,
     )
 
 
@@ -245,16 +237,20 @@ def check_workspace_update(
 ) -> WorkspaceRelease | None:
     """Find a newer published release for the workspace package."""
     name = canonicalize_name(distribution)
-    if name == "activity-browser":
-        result = check_for_updates(current_version=installed, timeout=timeout)
+    if name in {DISTRIBUTION_NAME, "activity-browser"}:
+        result = check_for_updates(
+            current_version=installed, timeout=timeout, for_hub=name == DISTRIBUTION_NAME
+        )
         if result.error:
             raise ValueError(result.error)
         if not result.update_available:
             return None
-        if result.channel == "conda":
+        if result.release_page_url:
+            url = result.release_page_url
+        elif result.channel == "conda":
             url = "https://anaconda.org/lca/activity-browser/files"
         else:
-            url = result.release_page_url or f"https://pypi.org/project/{name}/{result.latest_base}/"
+            url = f"https://pypi.org/project/{name}/{result.latest_base}/"
         return WorkspaceRelease(result.latest_display, url)
 
     current = _parse(installed)
@@ -302,15 +298,14 @@ def format_terminal_notice(result: UpdateCheckResult) -> str | None:
     if not result.update_available:
         return None
     lines = [
-        f"There is an update available for the Activity Browser "
+        f"There is an update available for {result.application_name} "
         f"({result.current_display} → {result.latest_display}).",
     ]
     if result.upgrade_command:
         lines.append(f"Please update using:\n{result.upgrade_command}")
-    elif result.channel == "stand-alone":
+    elif result.release_page_url:
         lines.append(
-            "Download the newest stand-alone build from:\n"
-            f"{result.release_page_url or GITHUB_RELEASES_PAGE}"
+            f"Open the release page:\n{result.release_page_url}"
         )
     if result.docs_url:
         lines.append(f"\nInstallation instructions:\n{result.docs_url}")

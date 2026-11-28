@@ -1,6 +1,6 @@
 {% set ab_version = os.environ.get('VERSION', 'dev') %}
 package:
-  name: activity-browser
+  name: activity-hub
   version: {{ ab_version }}
 
 source:
@@ -11,7 +11,7 @@ build:
   number: 0
   script: export VERSION="{{ ab_version }}" && {{ PYTHON }} setup.py install --single-version-externally-managed --record record.txt
   entry_points:
-    - activity-browser = activity_browser:run_activity_browser
+    - activity-hub = activity_browser:run_activity_browser
     - activity-browser-cleanup = activity_browser.bwutils:cleanup
 
 requirements:
@@ -56,14 +56,13 @@ requirements:
     - scipy >=1.10
 
 about:
-  home: https://github.com/LCA-ActivityBrowser/activity-browser
+  home: https://github.com/romainsacchi/activity-hub
   license: LGPL3+
   license_family: LGPL
   license_file:
     - LICENSE.txt
     - COPYRIGHT.txt
-  summary: GUI for brightway2
+  summary: Brightway desktop hub for life cycle assessment
   description: |
-    The Activity Browser is a graphical user interface for the [brightway2](https://brightway.dev/)
-    advanced life cycle assessment framework. More details and installation instructions can be found
-    on [github](https://github.com/LCA-ActivityBrowser/activity-browser).
+    Activity Hub brings Activity Browser and specialist life cycle assessment tools
+    together in one desktop application for Brightway.

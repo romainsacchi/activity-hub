@@ -60,12 +60,12 @@ resolve_binary() {
         echo "Installer finished but missing: $bin" >&2
         exit 1
       fi
-      # Guard against upgrade leftovers: only one activity_browser dist-info.
+      # Guard against upgrade leftovers: only one activity_hub dist-info.
       local infos
-      infos="$(find "$dest/_internal" -maxdepth 1 -type d -name 'activity_browser-*.dist-info' 2>/dev/null | wc -l | tr -d ' ')"
+      infos="$(find "$dest/_internal" -maxdepth 1 -type d -name 'activity_hub-*.dist-info' 2>/dev/null | wc -l | tr -d ' ')"
       if [[ "${infos}" != "1" ]]; then
-        echo "FAIL: expected exactly one activity_browser-*.dist-info under _internal, found ${infos}:" >&2
-        find "$dest/_internal" -maxdepth 1 -type d -name 'activity_browser-*.dist-info' -print >&2 || true
+        echo "FAIL: expected exactly one activity_hub-*.dist-info under _internal, found ${infos}:" >&2
+        find "$dest/_internal" -maxdepth 1 -type d -name 'activity_hub-*.dist-info' -print >&2 || true
         exit 1
       fi
       printf '%s' "$bin"
@@ -101,15 +101,15 @@ for ((i = 1; i <= SMOKE_SECONDS; i++)); do
     tail -n 200 "$LOG" >&2 || true
     exit 1
   fi
-  if grep -Eq 'Building main window|Successfully loaded|Activity Browser version:' "$LOG" 2>/dev/null; then
+  if grep -Eq 'Building main window|Successfully loaded|Activity Hub version:' "$LOG" 2>/dev/null; then
     # Still require a short settle so splash→main is not a flash-and-die.
     if (( i >= 15 )); then
       # Package / installer stamp must match the CI display version (e.g. not a
       # leftover YYYYMMDD+sha build id from an older packaging scheme).
-      if ! grep -Fq "Activity Browser version: ${AB_VERSION}" "$LOG"; then
+      if ! grep -Fq "Activity Hub version: ${AB_VERSION}" "$LOG"; then
         echo "FAIL: expected console version '${AB_VERSION}'" >&2
         echo "----- $LOG -----" >&2
-        grep -E 'Activity Browser version:' "$LOG" >&2 || true
+        grep -E 'Activity Hub version:' "$LOG" >&2 || true
         tail -n 50 "$LOG" >&2 || true
         exit 1
       fi
@@ -120,10 +120,10 @@ for ((i = 1; i <= SMOKE_SECONDS; i++)); do
   sleep 1
 done
 
-if ! grep -Fq "Activity Browser version: ${AB_VERSION}" "$LOG"; then
+if ! grep -Fq "Activity Hub version: ${AB_VERSION}" "$LOG"; then
   echo "FAIL: expected console version '${AB_VERSION}' after ${SMOKE_SECONDS}s" >&2
   echo "----- $LOG -----" >&2
-  grep -E 'Activity Browser version:' "$LOG" >&2 || true
+  grep -E 'Activity Hub version:' "$LOG" >&2 || true
   tail -n 50 "$LOG" >&2 || true
   exit 1
 fi

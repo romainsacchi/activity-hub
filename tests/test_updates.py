@@ -43,16 +43,31 @@ def test_workspace_update_chooses_a_compatible_published_release(monkeypatch, in
     )
 
 
-def test_activity_browser_workspace_uses_its_installation_channel():
+def test_activity_browser_workspace_uses_hub_releases():
     result = UpdateCheckResult(
         "stand-alone", "3.0.0-stand-alone", "3.0.0",
         latest_display="3.1.0-stand-alone", update_available=True,
-        release_page_url="https://example.org/activity-browser/releases/3.1.0",
+        release_page_url="https://github.com/romainsacchi/activity-hub/releases/tag/3.1.0-stand-alone",
     )
     with patch("activity_browser.bwutils.updates.check_for_updates", return_value=result) as check:
-        release = check_workspace_update("activity-browser", "3.0.0")
+        release = check_workspace_update("activity-hub", "3.0.0")
     assert release == WorkspaceRelease(result.latest_display, result.release_page_url)
-    check.assert_called_once_with(current_version="3.0.0", timeout=5.0)
+    check.assert_called_once_with(current_version="3.0.0", timeout=5.0, for_hub=True)
+
+
+def test_hub_update_uses_release_tags_for_the_installed_build():
+    releases = [
+        {"tag_name": "1.1.0"},
+        {"tag_name": "1.1.1-stand-alone"},
+        {"tag_name": "1.2.0a1"},
+    ]
+    with patch("requests.get", return_value=_ok_response(releases)) as get:
+        result = check_for_updates(current_version="1.0.0", channel="conda", for_hub=True)
+    assert result.application_name == "Activity Hub"
+    assert result.update_available
+    assert result.latest_base == "1.1.0"
+    assert result.release_page_url == "https://github.com/romainsacchi/activity-hub/releases"
+    assert get.call_args.args[0] == "https://api.github.com/repos/romainsacchi/activity-hub/releases"
 
 
 def test_normalize_strips_stand_alone_tag_suffix():
@@ -222,7 +237,8 @@ def test_pre_flight_checks_does_not_hit_the_network():
             "activity_browser.bwutils.updates.check_for_updates",
             side_effect=AssertionError("check during pre_flight"),
         ),
-        patch.object(ab_main.metadata, "version", return_value="3.0.0b1"),
+        patch.object(ab_main.metadata, "version", return_value="3.0.0b1") as version,
     ):
         ab_main.pre_flight_checks()
     get.assert_not_called()
+    version.assert_called_once_with("activity-hub")

@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, copy_metadata
 from importlib.util import find_spec
 
 # collect_all imports package submodules in a subprocess. On headless CI Linux
@@ -148,6 +148,7 @@ block_cipher = None
 # creates an on-disk activity_browser/ tree without .py files, which shadows
 # the frozen package (namespace package) and breaks imports like __main__.
 ab_datas, ab_binaries, ab_hiddenimports = collect_all("activity_browser")
+ab_datas += copy_metadata("activity-hub")
 for workspace_package in ("ab_clic", "edges", "pathways", "premise", "shrecc", "trails"):
     if find_spec(workspace_package) is not None:
         workspace_data, workspace_binaries, workspace_imports = collect_all(workspace_package)

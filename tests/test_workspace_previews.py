@@ -256,7 +256,7 @@ def test_workspace_resource_links_and_versions_follow_navigation(main_window, qt
     left = QtCore.Qt.MouseButton.LeftButton
 
     def installed_version(distribution):
-        if distribution in {"activity-browser", "brightpath", "trails-lca"}:
+        if distribution in {"activity-hub", "brightpath", "trails-lca"}:
             return "1.2.3"
         raise metadata.PackageNotFoundError(distribution)
 

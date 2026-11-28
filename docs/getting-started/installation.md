@@ -4,7 +4,19 @@ parent: Getting started
 nav_order: 1
 ---
 
-# Installing the Activity Browser
+# Installing Activity Hub
+{: .fs-9 }
+
+From the [Activity Hub checkout](https://github.com/romainsacchi/activity-hub), install in a Python 3.12 environment and launch with `activity-hub`.
+
+```bash
+conda create -n activity-hub python=3.12
+conda activate activity-hub
+python -m pip install -e .
+activity-hub
+```
+
+## Installing upstream Activity Browser
 {: .fs-9 }
 
 Choose one of three paths: [stand-alone](#stand-alone-installers) (easiest; no Python), [PyPI](#installing-from-pypi), or [Anaconda](#installing-from-anaconda).

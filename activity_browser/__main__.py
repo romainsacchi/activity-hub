@@ -259,14 +259,15 @@ def pre_flight_checks():
     the version (stand-alone smoke) but skips the async check.
     """
     from activity_browser.bwutils.updates import display_version
+    from activity_browser.info import DISTRIBUTION_NAME
 
     try:
-        current = metadata.version("activity_browser")
+        current = metadata.version(DISTRIBUTION_NAME)
     except metadata.PackageNotFoundError:
         current = "0.0.0"
 
     # Flush + logger: smoke redirects stdout/stderr; windowed macOS may hide stdout.
-    version_line = f"Activity Browser version: {display_version(current)}"
+    version_line = f"Activity Hub version: {display_version(current)}"
     print(version_line, flush=True)
     logger.info(version_line)
 

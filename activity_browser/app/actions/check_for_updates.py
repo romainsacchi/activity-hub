@@ -1,8 +1,6 @@
 """Help / startup update check and New version available dialog."""
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
-
 from qtpy import QtCore, QtGui, QtWidgets
 from qtpy.QtCore import Signal, SignalInstance
 
@@ -15,15 +13,9 @@ from activity_browser.bwutils.updates import (
     should_show_auto_prompt,
 )
 from activity_browser.ui import icons
+from activity_browser.info import __version__
 
 _remind_later_this_session = False
-
-
-def _current_version() -> str:
-    try:
-        return version("activity_browser")
-    except PackageNotFoundError:
-        return "0.0.0"
 
 
 def _skipped_version() -> str | None:
@@ -41,7 +33,7 @@ class UpdateCheckThread(QtCore.QThread):
     finished_result: SignalInstance = Signal(object)
 
     def run(self):
-        self.finished_result.emit(check_for_updates(current_version=_current_version()))
+        self.finished_result.emit(check_for_updates(current_version=__version__, for_hub=True))
 
 
 class UpdateAvailableDialog(QtWidgets.QDialog):
@@ -54,15 +46,15 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
         layout.addWidget(
             QtWidgets.QLabel(
-                f"A newer Activity Browser version is available.\n\n"
+                f"A newer {result.application_name} version is available.\n\n"
                 f"Your version: {result.current_display}\n"
                 f"Latest version: {result.latest_display}"
             )
         )
 
         buttons = QtWidgets.QHBoxLayout()
-        if result.channel == "stand-alone":
-            primary = QtWidgets.QPushButton("Open download page")
+        if result.release_page_url:
+            primary = QtWidgets.QPushButton("Open release page")
             primary.clicked.connect(self._open_release_page)
         else:
             primary = QtWidgets.QPushButton("Copy update command")
@@ -104,9 +96,9 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
 
 
 class CheckForUpdates(ABAction):
-    icon = icons.qicons.ab
+    icon = icons.qicons.hub
     text = "&Check for updates..."
-    tooltip = "Check whether a newer Activity Browser version is available"
+    tooltip = "Check whether a newer Activity Hub version is available"
 
     @classmethod
     @exception_dialogs
@@ -142,7 +134,7 @@ class CheckForUpdates(ABAction):
             print(notice, flush=True)
         elif result.error:
             print(
-                f"Could not fetch latest Activity Browser version: {result.error}",
+                f"Could not fetch latest {result.application_name} version: {result.error}",
                 flush=True,
             )
 

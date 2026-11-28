@@ -1,3 +1,18 @@
+# Activity Hub
+
+Activity Hub brings Activity Browser and specialist life cycle assessment tools together in one Brightway desktop application.
+
+Run these commands from the checkout to install and launch Activity Hub.
+
+```bash
+conda create -n activity-hub python=3.12
+conda activate activity-hub
+python -m pip install -e .
+activity-hub
+```
+
+# Upstream Activity Browser
+
 [![PyPI version](https://img.shields.io/pypi/v/activity-browser.svg)](https://pypi.org/project/activity-browser/)
 [![PyPI downloads](https://static.pepy.tech/badge/activity-browser)](https://pepy.tech/projects/activity-browser)
 [![PyPI downloads](https://img.shields.io/pypi/dm/activity-browser.svg)](https://pypi.org/project/activity-browser/)
@@ -20,8 +35,6 @@ Other badges
 [![conda lca downloads](https://img.shields.io/conda/dn/lca/activity-browser.svg?label=conda%20lca%20downloads)](https://anaconda.org/lca/activity-browser)
 [![Traffic report](https://img.shields.io/badge/traffic-github--repo--stats-lightgrey)](https://github.com/LCA-ActivityBrowser/activity-browser/blob/github-repo-stats/LCA-ActivityBrowser/activity-browser/latest-report/report.html)
 -->
-
-# Activity Browser
 
 <img src="https://user-images.githubusercontent.com/33026150/54299977-47a9f680-45bc-11e9-81c6-b99462f84d0b.png" width=100%/>
 

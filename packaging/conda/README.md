@@ -1,10 +1,10 @@
 # packaging/conda
 
-Conda-build recipe for Activity Browser (in-repo **conda** install-channel builds).
+Conda-build recipe for Activity Hub.
 
 ## Overview
 
-`meta.yaml` defines how to build the conda package from this repository (used by deploy CI for the `lca` channel). The public **conda-forge** recipe lives in a separate feedstock: https://github.com/conda-forge/activity-browser-feedstock
+`meta.yaml` builds the `activity-hub` package and installs the `activity-hub` command. The upstream Activity Browser has a separate [conda-forge feedstock](https://github.com/conda-forge/activity-browser-feedstock).
 
 ## Key file
 
@@ -36,7 +36,11 @@ Keep dependencies in sync across:
 - `pyproject.toml` (pip / setuptools)
 - `setup.py` (legacy shim still invoked by this recipe’s build script)
 
-## Installation (users)
+## Installation
+
+For an editable Activity Hub install in a Conda environment, follow the [repository README](../../README.md).
+
+### Upstream Activity Browser
 
 Until AB3 is on conda-forge, install from the `lca` channel (pin required so conda does not pick AB2 from conda-forge):
 

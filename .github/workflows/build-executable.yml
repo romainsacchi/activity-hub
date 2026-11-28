@@ -86,7 +86,7 @@ jobs:
           # Reinstall with VERSION from the env so dist-info (and the frozen app)
           # report the build stamp, not setup.py's default 0.0.0.
           uv pip install -e . --force-reinstall --no-deps
-          uv run --no-sync python -c "from importlib.metadata import version; import activity_browser, PyInstaller; print('ready', PyInstaller.__version__, 'activity_browser', version('activity_browser'))"
+          uv run --no-sync python -c "from importlib.metadata import version; import activity_browser, PyInstaller; print('ready', PyInstaller.__version__, 'activity-hub', version('activity-hub'))"
 
       - name: Set up micromamba (macOS)
         if: runner.os == 'macOS'
@@ -116,7 +116,7 @@ jobs:
           python -m pip install -e .
           micromamba install -y -n ab-freeze -c conda-forge "scikit-umfpack>=0.4.2"
           python -m pip install -e . --force-reinstall --no-deps
-          python -c "from importlib.metadata import version; import activity_browser, PyInstaller; print('ready', PyInstaller.__version__, 'activity_browser', version('activity_browser'))"
+          python -c "from importlib.metadata import version; import activity_browser, PyInstaller; print('ready', PyInstaller.__version__, 'activity-hub', version('activity-hub'))"
 
       - name: Verify fast sparse solver
         shell: bash
