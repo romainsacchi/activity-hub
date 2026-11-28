@@ -89,6 +89,23 @@ class MainWindow(widgets.ABMainWindow):
         bar.setAllowedAreas(QtCore.Qt.ToolBarArea.TopToolBarArea)
         bar.setMovable(False)
         bar.setFloatable(False)
+        bar.setStyleSheet("""
+            #project-context QToolButton {
+                background-color: palette(base);
+                border: 1px solid palette(midlight);
+                border-radius: 6px;
+                padding: 3px 8px;
+            }
+            #project-context QToolButton:hover, #project-context QToolButton:checked {
+                border-color: palette(highlight);
+            }
+            #project-context QToolButton:focus {
+                border-color: palette(text);
+            }
+            #project-context QToolButton:pressed {
+                background-color: palette(midlight);
+            }
+        """)
         contents = QtWidgets.QWidget(bar)
         contents.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred)
         layout = QtWidgets.QHBoxLayout(contents)
@@ -387,6 +404,16 @@ class MainWindow(widgets.ABMainWindow):
     def connect_signals(self):
         app.signals.project.changed.connect(self.sync)
         app.signals.settings.changed.connect(self.apply_settings)
+        app.application.theme_changed.connect(self._refresh_workspace_styles)
+
+    def _refresh_workspace_styles(self):
+        # Qt caches palette colors in local stylesheets until widgets are repolished.
+        for name in (
+            "project-context", "workspace-sidebar", "workspace-resources",
+            "hub-welcome-content", "hub-preview-content",
+        ):
+            for widget in self.findChildren(QtWidgets.QWidget, name):
+                widget.setStyleSheet(widget.styleSheet())
 
     def sync(self):
         logger.log("SYNC", f"{self.__class__.__name__}: {id(self)}")

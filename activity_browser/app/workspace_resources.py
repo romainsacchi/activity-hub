@@ -98,13 +98,26 @@ class WorkspaceResourcesBar(QtWidgets.QToolBar):
         self.setStyleSheet("""
             #workspace-resources QToolButton {
                 background: palette(base);
-                border: 1px solid palette(mid);
-                border-radius: 4px;
+                border: 1px solid palette(midlight);
+                border-radius: 6px;
                 margin: 3px 2px;
-                padding: 3px 8px;
+                padding: 3px 9px;
             }
-            #workspace-resources QToolButton:hover, #workspace-resources QToolButton:focus {
+            #workspace-resources QToolButton:enabled:hover {
                 border-color: palette(highlight);
+            }
+            #workspace-resources QToolButton:focus {
+                border-color: palette(text);
+            }
+            #workspace-resources QToolButton:pressed {
+                background: palette(midlight);
+            }
+            QLabel#workspace-version {
+                background: palette(alternate-base);
+                border: 1px solid palette(midlight);
+                border-radius: 6px;
+                margin: 3px 2px;
+                padding: 3px 7px;
             }
         """)
         self.repository = self._link("Repository")
@@ -113,7 +126,6 @@ class WorkspaceResourcesBar(QtWidgets.QToolBar):
         self.version = QtWidgets.QLabel(self)
         self.version.setObjectName("workspace-version")
         self.version.setTextFormat(QtCore.Qt.TextFormat.PlainText)
-        self.version.setContentsMargins(5, 0, 5, 0)
         self.addWidget(self.version)
 
     def _link(self, label):

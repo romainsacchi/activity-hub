@@ -49,6 +49,27 @@ def test_hub_opens_in_resizable_window(main_window):
         window.setGeometry(previous_geometry)
 
 
+def test_hub_frames_follow_palette_changes(main_window):
+    window = main_window
+    original = application.palette()
+    palette = QtGui.QPalette(original)
+    base = QtGui.QColor("#365069")
+    palette.setColor(QtGui.QPalette.ColorRole.Base, base)
+    try:
+        window.show_hub()
+        hero = window.findChild(QtWidgets.QFrame, "hub-welcome-hero")
+        hero.grab()
+        application.setPalette(palette)
+        application.theme_changed.emit()
+        application.processEvents()
+        image = hero.grab().toImage()
+        assert image.pixelColor(8, image.height() // 2) == base
+    finally:
+        application.setPalette(original)
+        application.theme_changed.emit()
+        window.show_browser()
+
+
 def test_preview_navigation_preserves_project_context_and_workspace_state(main_window, qtbot):
     window = main_window
     sidebar = window.findChild(QtWidgets.QToolBar, "workspace-sidebar")
@@ -120,10 +141,15 @@ def test_preview_navigation_preserves_project_context_and_workspace_state(main_w
             assert project.isVisible()
             assert project.text() == f"Project: {bd.projects.current}"
         assert open_workspace("Hub") is welcome
-        for name in ("Premise", "edges", "CLIC"):
-            qtbot.mouseClick(push_button(welcome, f"Open {name}"), QtCore.Qt.MouseButton.LeftButton)
+        directory = welcome.findChild(QtWidgets.QWidget, "hub-workspace-directory")
+        for name in WORKSPACE_RESOURCES:
+            button = push_button(directory, name)
+            assert button.icon().cacheKey() == actions[name].icon().cacheKey()
+            welcome.ensureWidgetVisible(button)
+            qtbot.mouseClick(button, QtCore.Qt.MouseButton.LeftButton)
             assert actions[name].isChecked()
             assert open_workspace("Hub") is welcome
+        welcome.verticalScrollBar().setValue(0)
         qtbot.mouseClick(
             push_button(welcome, "Open sample setup"),
             QtCore.Qt.MouseButton.LeftButton,

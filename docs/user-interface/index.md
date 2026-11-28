@@ -10,7 +10,7 @@ Activity Hub opens on **Hub** in a resizable window sized to fit your display. U
 
 The **Brightway project** panel on Hub shows the current project. Use **Switch project** to open another project or **Calculation setups** to open or create a setup in Activity Browser.
 
-Use the left sidebar to switch workspaces. The welcome page also has shortcuts to Activity Browser, Premise, edges, and CLIC.
+Use the left sidebar to switch workspaces. On **Hub**, **Explore workspaces** describes what each tool does and opens it directly. **Open sample setup** starts a hands-on example that sends a reference flow from Activity Browser to edges.
 
 - **Life-cycle modelling** includes Activity Browser.
 - **Scenario modelling** includes Premise, SHRECC, and Regioinvent.

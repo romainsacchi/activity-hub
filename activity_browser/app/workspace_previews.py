@@ -72,15 +72,16 @@ WORKSPACE_SECTIONS = (
 
 DESCRIPTIONS = {
     "Hub": "Start here and choose a workspace.",
-    "Activity Browser": "Conventional LCA, scenarios and uncertainty analysis.",
-    "edges": "Inspect regionalized impacts and the factors assigned to exchanges.",
-    "Premise": "Prepare background inventories for future scenarios.",
-    "TRAILS": "Explore when supply-chain emissions and impacts occur.",
-    "CLIC": "Find, inspect, and fetch external inventories from CLIC.",
-    "SHRECC": "Explore how the impacts of electricity consumption vary by hour.",
-    "Pathways": "Compare life cycle impacts across transition scenarios, regions, sectors, and years.",
-    "BrightPath": "Preview converting and validating foreground inventories for exchange between LCA tools.",
+    "Activity Browser": "Build inventories and calculation setups, run an LCA, and explore "
+                        "uncertainty with Monte Carlo and sensitivity analysis.",
+    "Premise": "Build future background inventories and export scenario packages for TRAILS and Pathways.",
+    "SHRECC": "Assess hourly electricity impacts or prepare annual and monthly electricity inventories.",
     "Regioinvent": "Preview how to regionalize an ecoinvent database with BACI trade data.",
+    "edges": "Assess regional impacts for a Brightway reference flow and review the factors applied to its exchanges.",
+    "Pathways": "Compare life cycle impacts across transition scenarios, regions, sectors, and years.",
+    "TRAILS": "See when supply-chain emissions and impacts occur using a temporal inventory package.",
+    "BrightPath": "Preview converting and validating foreground inventories for exchange between LCA tools.",
+    "CLIC": "Find published inventories, review their exchange links, and import selected datasets into Brightway.",
 }
 
 
@@ -148,13 +149,35 @@ class PreviewPage(QtWidgets.QScrollArea):
             QFrame[previewPanel="true"] {
                 background-color: palette(base);
                 border: 1px solid palette(midlight);
-                border-radius: 8px;
+                border-radius: 10px;
+            }
+            QLabel[panelHeading="true"] {
+                border-bottom: 1px solid palette(midlight);
+                padding-bottom: 5px;
             }
             QLabel#preview-status {
                 background-color: palette(alternate-base);
                 border: 1px solid palette(midlight);
-                border-radius: 4px;
+                border-radius: 6px;
                 padding: 2px 7px;
+            }
+            QPushButton {
+                background: palette(alternate-base);
+                border: 1px solid palette(midlight);
+                border-radius: 6px;
+                padding: 4px 10px;
+            }
+            QPushButton:enabled:hover {
+                border-color: palette(highlight);
+            }
+            QPushButton:enabled:focus {
+                border-color: palette(text);
+            }
+            QPushButton:enabled:pressed {
+                background: palette(midlight);
+            }
+            QPushButton:disabled {
+                background: palette(window);
             }
         """)
         layout = QtWidgets.QVBoxLayout(page)
@@ -210,6 +233,7 @@ class PreviewPage(QtWidgets.QScrollArea):
         layout.setContentsMargins(16, 14, 16, 16)
         layout.setSpacing(12)
         heading = _text(title)
+        heading.setProperty("panelHeading", True)
         font = heading.font()
         font.setBold(True)
         font.setPointSize(font.pointSize() + 1)
@@ -235,17 +259,22 @@ class HubWelcomePage(QtWidgets.QScrollArea):
             QFrame#hub-welcome-hero {
                 background-color: palette(base);
                 border: 1px solid palette(midlight);
-                border-radius: 14px;
+                border-top: 2px solid palette(highlight);
+                border-radius: 12px;
             }
             QFrame[welcomeCard="true"] {
                 background-color: palette(base);
                 border: 1px solid palette(midlight);
                 border-radius: 10px;
             }
+            QLabel[sectionHeading="true"] {
+                border-bottom: 1px solid palette(midlight);
+                padding-bottom: 5px;
+            }
             QPushButton, QToolButton {
-                background-color: palette(window);
-                border: 1px solid palette(mid);
-                border-radius: 6px;
+                background-color: palette(alternate-base);
+                border: 1px solid palette(midlight);
+                border-radius: 7px;
                 padding: 7px 12px;
             }
             QPushButton[welcomePrimary="true"] {
@@ -261,8 +290,26 @@ class HubWelcomePage(QtWidgets.QScrollArea):
                 subcontrol-position: right center;
                 right: 7px;
             }
-            QPushButton:hover, QPushButton:focus, QToolButton:hover, QToolButton:focus {
+            QPushButton:hover, QToolButton:hover {
+                border-color: palette(highlight);
+            }
+            QPushButton[workspaceLink="true"] {
+                padding: 3px 7px;
+                font-weight: 600;
+                text-align: left;
+            }
+            QPushButton:focus, QToolButton:focus {
                 border-color: palette(text);
+            }
+            QPushButton:pressed, QToolButton:pressed {
+                background-color: palette(midlight);
+            }
+            QPushButton[welcomePrimary="true"]:hover,
+            QPushButton[welcomePrimary="true"]:focus {
+                border-color: palette(text);
+            }
+            QPushButton[welcomePrimary="true"]:pressed {
+                background-color: palette(link);
             }
         """)
         layout = QtWidgets.QVBoxLayout(contents)
@@ -277,20 +324,28 @@ class HubWelcomePage(QtWidgets.QScrollArea):
         hero_layout.setSpacing(20)
         hero_copy = QtWidgets.QVBoxLayout()
         hero_copy.setSpacing(10)
-        title = _text("Welcome to Activity Hub")
+        title = _text("Activity Hub")
         font = title.font()
         font.setPointSize(font.pointSize() + 12)
         font.setBold(True)
         title.setFont(font)
         hero_copy.addWidget(title)
         hero_copy.addWidget(_text(
-            "Work in one Brightway project. Use its databases and calculation setups "
-            "in Activity Browser and send inputs to other workspaces as needed."
+            "Build inventories, model scenarios, and compare impacts in one Brightway project. "
+            "Send a reference flow from Activity Browser to edges, or assess a Premise package in TRAILS or Pathways."
         ))
+        self._hero_actions = QtWidgets.QHBoxLayout()
+        self._hero_actions.setSpacing(8)
         browser = QtWidgets.QPushButton("Open Activity Browser")
         browser.setProperty("welcomePrimary", True)
         browser.clicked.connect(lambda: open_workspace("Activity Browser"))
-        hero_copy.addWidget(browser, alignment=QtCore.Qt.AlignmentFlag.AlignLeft)
+        self._hero_actions.addWidget(browser, alignment=QtCore.Qt.AlignmentFlag.AlignLeft)
+        example = QtWidgets.QPushButton("Open sample setup")
+        example.setToolTip("Try sending a reference flow from Activity Browser to edges.")
+        example.clicked.connect(open_example)
+        self._hero_actions.addWidget(example, alignment=QtCore.Qt.AlignmentFlag.AlignLeft)
+        self._hero_actions.addStretch()
+        hero_copy.addLayout(self._hero_actions)
         hero_layout.addLayout(hero_copy, 1)
         self._hero_mark = QtWidgets.QLabel()
         self._hero_mark.setPixmap(qicons.hub.pixmap(138, 138))
@@ -326,39 +381,33 @@ class HubWelcomePage(QtWidgets.QScrollArea):
         self._project_row.addLayout(self._project_actions)
         layout.addWidget(project)
 
-        shortcuts = QtWidgets.QWidget()
-        shortcuts.setMaximumWidth(940)
-        shortcut_layout = QtWidgets.QVBoxLayout(shortcuts)
-        shortcut_layout.setContentsMargins(0, 0, 0, 0)
-        shortcut_layout.setSpacing(9)
-        shortcut_layout.addWidget(self._heading("Choose a workspace"))
-        self._shortcut_row = QtWidgets.QHBoxLayout()
-        self._shortcut_row.setSpacing(10)
-        actions = (
-            ("Premise", qicons.premise, "Scenario modelling", "Prepare a future inventory for this project."),
-            ("edges", qicons.edges, "Regional impacts", "Calculate regionalized impacts and inspect exchange matches."),
-            ("CLIC", qicons.clic, "External datasets", "Find published datasets to import into this project."),
-        )
-        for name, icon, heading, description in actions:
-            card, card_layout = self._card(heading, description)
-            card_layout.addStretch()
-            button = QtWidgets.QPushButton(icon, f"Open {name}")
-            button.clicked.connect(lambda _checked=False, workspace=name: open_workspace(workspace))
-            card_layout.addWidget(button, alignment=QtCore.Qt.AlignmentFlag.AlignLeft)
-            self._shortcut_row.addWidget(card, 1)
-        shortcut_layout.addLayout(self._shortcut_row)
-        layout.addWidget(shortcuts)
-
-        handoff, handoff_layout = self._card(
-            "Try a workspace handoff",
-            "Send a reference flow and its source calculation setup from Activity Browser "
-            "to edges using the reference flow’s right-click menu.",
-        )
-        handoff.setMaximumWidth(940)
-        example = QtWidgets.QPushButton("Open sample setup")
-        example.clicked.connect(open_example)
-        handoff_layout.addWidget(example, alignment=QtCore.Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(handoff)
+        directory = QtWidgets.QWidget()
+        directory.setObjectName("hub-workspace-directory")
+        directory.setMaximumWidth(940)
+        directory_layout = QtWidgets.QVBoxLayout(directory)
+        directory_layout.setContentsMargins(0, 0, 0, 0)
+        directory_layout.addWidget(self._heading("Explore workspaces"))
+        self._directory_row = QtWidgets.QHBoxLayout()
+        self._directory_row.setSpacing(10)
+        for sections in (WORKSPACE_SECTIONS[:2], WORKSPACE_SECTIONS[2:]):
+            column = QtWidgets.QVBoxLayout()
+            column.setSpacing(10)
+            for heading, workspaces in sections:
+                card, card_layout = self._card(heading)
+                for name, icon_name in workspaces:
+                    button = QtWidgets.QPushButton(getattr(qicons, icon_name), name)
+                    button.setProperty("workspaceLink", True)
+                    button.setIconSize(QtCore.QSize(22, 22))
+                    button.clicked.connect(lambda _checked=False, workspace=name: open_workspace(workspace))
+                    card_layout.addWidget(button)
+                    description = _text(DESCRIPTIONS[name])
+                    description.setContentsMargins(8, 0, 8, 4)
+                    card_layout.addWidget(description)
+                column.addWidget(card)
+            column.addStretch()
+            self._directory_row.addLayout(column, 1)
+        directory_layout.addLayout(self._directory_row)
+        layout.addWidget(directory)
 
         layout.addStretch()
         self.setWidget(contents)
@@ -376,14 +425,15 @@ class HubWelcomePage(QtWidgets.QScrollArea):
         label.setFont(font)
         return label
 
-    def _card(self, heading, description):
+    def _card(self, heading):
         card = QtWidgets.QFrame()
         card.setProperty("welcomeCard", True)
         layout = QtWidgets.QVBoxLayout(card)
         layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(8)
-        layout.addWidget(self._heading(heading))
-        layout.addWidget(_text(description))
+        layout.setSpacing(4)
+        title = self._heading(heading)
+        title.setProperty("sectionHeading", True)
+        layout.addWidget(title)
         return card, layout
 
     def resizeEvent(self, event):
@@ -395,7 +445,8 @@ class HubWelcomePage(QtWidgets.QScrollArea):
         horizontal = QtWidgets.QBoxLayout.Direction.LeftToRight
         vertical = QtWidgets.QBoxLayout.Direction.TopToBottom
         direction = horizontal if width >= 570 else vertical
-        self._shortcut_row.setDirection(direction)
+        self._directory_row.setDirection(horizontal if width >= 740 else vertical)
+        self._hero_actions.setDirection(horizontal if width >= 440 else vertical)
         self._project_row.setDirection(direction)
         self._project_actions.setDirection(horizontal if width >= 390 else vertical)
 
