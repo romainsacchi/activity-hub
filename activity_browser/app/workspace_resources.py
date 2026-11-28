@@ -49,6 +49,12 @@ WORKSPACE_RESOURCES = {
         "shrecc",
         "Published version 0.2.0",
     ),
+    "Regioinvent": WorkspaceResources(
+        "https://github.com/CIRAIG/Regioinvent",
+        "https://github.com/CIRAIG/Regioinvent/blob/master/README.md#user-workflow",
+        "regioinvent",
+        "Published version 1.4.1",
+    ),
     "edges": WorkspaceResources(
         "https://github.com/Laboratory-for-Energy-Systems-Analysis/edges",
         "https://edges.readthedocs.io/en/stable/",
@@ -66,6 +72,12 @@ WORKSPACE_RESOURCES = {
         "https://trails.readthedocs.io/en/latest/",
         "trails-lca",
         "Published version 1.1.1",
+    ),
+    "BrightPath": WorkspaceResources(
+        "https://github.com/romainsacchi/brightpath",
+        "https://github.com/romainsacchi/brightpath/blob/main/docs/workflows/conversion.rst",
+        "brightpath",
+        "Published prerelease 1.0.0a17",
     ),
     "CLIC": WorkspaceResources(
         "https://github.com/romainsacchi/ab-plugin-clic",

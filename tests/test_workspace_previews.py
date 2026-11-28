@@ -1,12 +1,33 @@
 from importlib import metadata
+from pathlib import Path
+import tomllib
 from unittest.mock import patch
 
 import bw2data as bd
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 from qtpy import QtCore, QtGui, QtWidgets
 
 from activity_browser.app import application
 from activity_browser.app.workspace_resources import WORKSPACE_RESOURCES
 from activity_browser.ui.icons import qicons
+
+
+def test_workspace_libraries_are_declared_in_project_metadata():
+    manifest = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    with manifest.open("rb") as stream:
+        project = tomllib.load(stream)["project"]
+    declared = {
+        canonicalize_name(Requirement(dependency).name)
+        for dependency in project["dependencies"]
+    }
+    declared.add(canonicalize_name(project["name"]))
+    workspace_libraries = {
+        canonicalize_name(resource.distribution)
+        for resource in WORKSPACE_RESOURCES.values()
+        if resource.distribution is not None
+    }
+    assert workspace_libraries - declared == set()
 
 
 def test_hub_opens_in_resizable_window(main_window):
@@ -35,11 +56,12 @@ def test_preview_navigation_preserves_project_context_and_workspace_state(main_w
     assert [widget.text() for _, widget in entries] == [
         "Hub",
         "Life-cycle modelling", "Activity Browser",
-        "Scenario modelling", "Premise", "SHRECC",
+        "Scenario modelling", "Premise", "SHRECC", "Regioinvent",
         "Impact assessment", "edges", "Pathways", "TRAILS",
-        "Collaboration", "CLIC",
+        "Datasets", "BrightPath", "CLIC",
     ]
-    assert all(widget.isVisible() for _, widget in entries)
+    hidden_entries = [widget.text() for _, widget in entries if not widget.isVisible()]
+    assert not hidden_entries, (window.height(), sidebar.height(), hidden_entries)
     actions = {action.text(): action for action, _ in entries if action.isCheckable()}
     for name, icon in {
         "Hub": qicons.hub,
@@ -49,10 +71,14 @@ def test_preview_navigation_preserves_project_context_and_workspace_state(main_w
         "TRAILS": qicons.trails,
         "CLIC": qicons.clic,
         "Pathways": qicons.pathways,
+        "SHRECC": qicons.shrecc,
+        "Regioinvent": qicons.regioinvent,
+        "BrightPath": qicons.brightpath,
     }.items():
         assert actions[name].icon().cacheKey() == icon.cacheKey()
         assert not icon.pixmap(sidebar.iconSize()).isNull()
     project_bar = window.findChild(QtWidgets.QToolBar, "project-context")
+    project = project_bar.findChild(QtWidgets.QLabel, "hub-project")
     reference = project_bar.findChild(QtWidgets.QLabel, "hub-reference-flow")
     outputs = window.findChild(QtWidgets.QDockWidget, "project-outputs")
     browser = window.central_widget
@@ -71,7 +97,7 @@ def test_preview_navigation_preserves_project_context_and_workspace_state(main_w
         welcome = window.centralWidget().currentWidget()
         assert welcome.objectName() == "workspace-hub"
         assert actions["Hub"].isChecked()
-        assert project_bar.findChild(QtWidgets.QLabel, "hub-project").isVisible()
+        assert project.isVisible()
         assert not reference.isVisible()
         active_project = welcome.findChild(QtWidgets.QLabel, "hub-welcome-project-name")
         assert active_project.text() == bd.projects.current
@@ -82,6 +108,17 @@ def test_preview_navigation_preserves_project_context_and_workspace_state(main_w
         assert project_buttons["Calculation setups"].menu() is window.menu_bar.calculate_menu
         qtbot.mouseClick(push_button(welcome, "Open Activity Browser"), QtCore.Qt.MouseButton.LeftButton)
         assert window.centralWidget().currentWidget() is browser
+        assert open_workspace("Hub") is welcome
+        for name, command in (
+            ("BrightPath", "Convert inventory"),
+            ("Regioinvent", "Build regionalized inventory"),
+        ):
+            page = open_workspace(name)
+            assert page.objectName() == f"workspace-{name.lower()}"
+            assert page.findChild(QtWidgets.QLabel, "preview-status").text() == "Sample data"
+            assert not push_button(page, command).isEnabled()
+            assert project.isVisible()
+            assert project.text() == f"Project: {bd.projects.current}"
         assert open_workspace("Hub") is welcome
         for name in ("Premise", "edges", "CLIC"):
             qtbot.mouseClick(push_button(welcome, f"Open {name}"), QtCore.Qt.MouseButton.LeftButton)
@@ -190,7 +227,7 @@ def test_workspace_resource_links_and_versions_follow_navigation(main_window, qt
     left = QtCore.Qt.MouseButton.LeftButton
 
     def installed_version(distribution):
-        if distribution in {"activity-browser", "trails-lca"}:
+        if distribution in {"activity-browser", "brightpath", "trails-lca"}:
             return "1.2.3"
         raise metadata.PackageNotFoundError(distribution)
 
@@ -207,7 +244,7 @@ def test_workspace_resource_links_and_versions_follow_navigation(main_window, qt
                 assert bar.isVisible()
                 expected = (
                     "Installed version 1.2.3"
-                    if name in {"Activity Browser", "TRAILS"} else resources.reference_version
+                    if name in {"Activity Browser", "BrightPath", "TRAILS"} else resources.reference_version
                 )
                 assert version.text() == expected
                 qtbot.mouseClick(bar.widgetForAction(bar.repository), left)

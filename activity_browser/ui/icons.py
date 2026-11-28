@@ -32,6 +32,9 @@ icons = dict(
     trails = create_path("workspaces", "trails.png"),
     clic = create_path("workspaces", "clic.svg"),
     pathways = create_path("workspaces", "pathways.png"),
+    shrecc = create_path("workspaces", "shrecc.png"),
+    regioinvent = create_path("workspaces", "regioinvent.png"),
+    brightpath = create_path("workspaces", "brightpath.png"),
 
     # arrows
     right = create_path("main", "right.png"),

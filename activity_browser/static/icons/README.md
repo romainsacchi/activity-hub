@@ -9,7 +9,7 @@ This directory contains all icon files used throughout Activity Browser, includi
 ## Directory Structure
 
 - **`main/`** - Main application icon in various sizes and formats
-- **`workspaces/`** - Project-published artwork for the Activity Hub sidebar
+- **`workspaces/`** - Artwork for the Activity Hub sidebar and welcome page
 - **`context/`** - Context menu icons
 - **`nodes/`** - Node type icons (for graph visualizations)
 - **`metaprocess/`** - Meta-process related icons
@@ -24,7 +24,7 @@ The sidebar uses the Activity Browser icon from `main/` and the artwork publishe
 - [CLIC](https://clic.psi.ch/static/img/favicon.svg)
 - [Pathways](https://github.com/polca/pathways/blob/main/assets/pathways-high-resolution-logo-transparent.png)
 
-SHRECC uses the project name as its sidebar label.
+SHRECC, BrightPath, and Regioinvent use temporary icons created for Activity Hub.
 
 ## File Formats
 

@@ -8,6 +8,7 @@ import bw2data as bd
 from activity_browser import app
 from activity_browser.app.workspace_previews import (
     DESCRIPTIONS,
+    WORKSPACE_SECTIONS,
     HubReferenceFlow,
     HubWelcomePage,
     ProjectOutputsDock,
@@ -147,30 +148,38 @@ class MainWindow(widgets.ABMainWindow):
         sidebar.setMovable(False)
         sidebar.setFloatable(False)
         sidebar.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        sidebar.setIconSize(QtCore.QSize(26, 26))
+        sidebar.setIconSize(QtCore.QSize(22, 22))
         sidebar.setStyleSheet("""
+            QToolBar#workspace-sidebar {
+                background-color: palette(window);
+                border: none;
+                border-right: 1px solid palette(midlight);
+            }
             #workspace-sidebar QLabel {
                 color: palette(window-text);
                 font-weight: 600;
-                padding: 6px 12px 2px;
+                padding: 3px 12px 2px;
             }
             #workspace-sidebar QToolButton {
                 border: 1px solid transparent;
                 border-left: 3px solid transparent;
-                border-radius: 5px;
-                margin: 1px 5px;
-                padding: 3px 7px;
+                border-radius: 6px;
+                margin: 0 5px;
+                padding: 1px 7px;
             }
             #workspace-sidebar QToolButton:hover {
                 background: palette(alternate-base);
             }
-            #workspace-sidebar QToolButton:focus {
-                border-color: palette(highlight);
+            #workspace-sidebar QToolButton:pressed {
+                background: palette(midlight);
             }
             #workspace-sidebar QToolButton:checked {
                 background: palette(base);
                 border-left-color: palette(highlight);
                 font-weight: 600;
+            }
+            #workspace-sidebar QToolButton:focus {
+                border-color: palette(highlight);
             }
         """)
         self.addToolBar(QtCore.Qt.ToolBarArea.LeftToolBarArea, sidebar)
@@ -186,36 +195,24 @@ class MainWindow(widgets.ABMainWindow):
         )
         pages = {
             "Hub": self._hub_welcome,
+            **self._previews.pages,
             **self._workspace_pages,
         }
-        sections = (
-            (None, (("Hub", qicons.hub),)),
-            ("Life-cycle modelling", (("Activity Browser", qicons.ab),)),
-            ("Scenario modelling", (
-                ("Premise", qicons.premise),
-                ("SHRECC", qicons.empty),
-            )),
-            ("Impact assessment", (
-                ("edges", qicons.edges),
-                ("Pathways", qicons.pathways),
-                ("TRAILS", qicons.trails),
-            )),
-            ("Collaboration", (("CLIC", qicons.clic),)),
-        )
+        sections = ((None, (("Hub", "hub"),)), *WORKSPACE_SECTIONS)
         for title, workspaces in sections:
             if title is not None:
                 sidebar.addWidget(QtWidgets.QLabel(title, sidebar))
-            for name, icon in workspaces:
+            for name, icon_name in workspaces:
                 page = pages.get(name)
                 index = self._workspace_stack.addWidget(page) if page is not None else 0
-                action = sidebar.addAction(icon, name)
+                action = sidebar.addAction(getattr(qicons, icon_name), name)
                 action.setData(index)
                 action.setToolTip(DESCRIPTIONS[name])
                 action.setCheckable(True)
                 group.addAction(action)
                 self._workspace_actions[name] = action
                 button = sidebar.widgetForAction(action)
-                button.setMinimumHeight(32)
+                button.setMinimumHeight(26)
                 button.setSizePolicy(
                     QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed
                 )

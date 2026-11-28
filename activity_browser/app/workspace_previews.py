@@ -55,6 +55,21 @@ SAMPLE_OUTPUTS = (
     PreviewOutput("European electricity scenario comparison", "Pathways", "Result", "1.0"),
 )
 
+WORKSPACE_SECTIONS = (
+    ("Life-cycle modelling", (("Activity Browser", "ab"),)),
+    ("Scenario modelling", (
+        ("Premise", "premise"),
+        ("SHRECC", "shrecc"),
+        ("Regioinvent", "regioinvent"),
+    )),
+    ("Impact assessment", (
+        ("edges", "edges"),
+        ("Pathways", "pathways"),
+        ("TRAILS", "trails"),
+    )),
+    ("Datasets", (("BrightPath", "brightpath"), ("CLIC", "clic"))),
+)
+
 DESCRIPTIONS = {
     "Hub": "Start here and choose a workspace.",
     "Activity Browser": "Conventional LCA, scenarios and uncertainty analysis.",
@@ -64,6 +79,8 @@ DESCRIPTIONS = {
     "CLIC": "Find, inspect, and fetch external inventories from CLIC.",
     "SHRECC": "Explore how the impacts of electricity consumption vary by hour.",
     "Pathways": "Compare life cycle impacts across transition scenarios, regions, sectors, and years.",
+    "BrightPath": "Preview converting and validating foreground inventories for exchange between LCA tools.",
+    "Regioinvent": "Preview how to regionalize an ecoinvent database with BACI trade data.",
 }
 
 
@@ -426,6 +443,8 @@ class WorkspacePreviews:
             "CLIC": self._clic(stage_dataset),
             "SHRECC": self._shrecc(),
             "Pathways": self._pathways(),
+            "BrightPath": self._brightpath(),
+            "Regioinvent": self._regioinvent(),
         }
         self.reset_handoffs()
 
@@ -461,6 +480,33 @@ class WorkspacePreviews:
                 target.setCurrentItem(item)
                 target.scrollToItem(item)
         target.setFocus()
+
+    def _brightpath(self):
+        page = PreviewPage("BrightPath", DESCRIPTIONS["BrightPath"], "Convert inventory")
+        _facts(page.panel("Conversion setup"), (
+            ("Source inventory", "Electricity foreground.xlsx"),
+            ("Source format", "Brightway Excel"),
+            ("Target format", "SimaPro CSV"),
+            ("Background", "ecoinvent 3.12 cut-off"),
+        ))
+        _facts(page.panel("Output to review"), (
+            ("Converted file", "Electricity foreground.csv"),
+            ("Validation", "Review flow mappings, units, and background links before exporting."),
+        ))
+        return page
+
+    def _regioinvent(self):
+        page = PreviewPage("Regioinvent", DESCRIPTIONS["Regioinvent"], "Build regionalized inventory")
+        _facts(page.panel("Regionalization setup"), (
+            ("Project database", "ecoinvent 3.12 cut-off"),
+            ("Trade data", "BACI trade database"),
+            ("Trade coverage cutoff", "75%"),
+        ))
+        _facts(page.panel("Brightway outputs"), (
+            ("Inventories", "Spatialized ecoinvent and a trade-linked Regioinvent database"),
+            ("Impact assessment", "Regionalized impact categories for spatialized elementary flows"),
+        ))
+        return page
 
     def _edges(self):
         page = PreviewPage("edges", DESCRIPTIONS["edges"], "Run regionalized LCIA")
