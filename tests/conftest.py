@@ -74,7 +74,7 @@ def _reset_main_window(qtbot) -> None:
         if core.qt_is_valid(page):
             page.deleteLater()
 
-    central = mw.centralWidget()
+    central = mw.central_widget
     if central is not None and core.qt_is_valid(central):
         while central.count() > 1:
             index = central.count() - 1

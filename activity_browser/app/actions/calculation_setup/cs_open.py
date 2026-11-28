@@ -20,6 +20,6 @@ class CSOpen(ABAction):
                 continue
 
             page = app.pages.CalculationSetupPage(cs_name)
-            central = app.main_window.centralWidget()
+            central = app.main_window.show_browser()
 
             central.addToGroup("LCA Setup", page)

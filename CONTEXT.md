@@ -10,6 +10,22 @@ Architecture decisions live in `adr/`. Agent workflow and doc layout: `.agents/R
 
 A Brightway2 workspace containing databases, methods, calculation setups, and parameters. Switching projects changes the active data context for the whole app (`app.signals.project`).
 
+### Workspace handoff
+
+An explicit transfer of selected inputs or a **Project output** between tool workspaces in a **Project**. It identifies the source and the values the receiving workspace uses.
+
+### Project output
+
+A **Database**, tool package, or saved result registered with a **Project** and associated with its origin and inputs.
+
+### TRAILS package
+
+A package containing year-specific inventory matrices for one model and pathway, with information about the timing of exchanges for assessment in TRAILS.
+
+### Pathways package
+
+A package containing scenario variables, mappings from those variables to **Activities**, and inventory matrices for scenario-wide assessment in Pathways.
+
 ### Database
 
 A named Brightway2 inventory database (activities and exchanges). In AB, databases appear in panes such as Databases / Database products; read-only vs writable state is tracked with settings and signals.

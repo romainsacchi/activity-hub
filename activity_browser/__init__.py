@@ -1,18 +1,21 @@
+import os
 import sys
 
-# Upstream process-start workarounds (must run before qtpy / PySide6).
-from . import patches as _patches  # noqa: F401
+_workspace_worker = os.environ.get("ACTIVITY_HUB_WORKER") == "1"
 
-try:
-    import PySide6  # noqa: F401
-except ImportError:
-    import qtpy  # noqa: F401
+if not _workspace_worker:
+    # Upstream process-start workarounds (must run before qtpy / PySide6).
+    from . import patches as _patches  # noqa: F401
+
+    try:
+        import PySide6  # noqa: F401
+    except ImportError:
+        import qtpy  # noqa: F401
 
 
 def setup_logging():
     """Configure loguru sinks for console and file logging."""
     from loguru import logger
-    import os
     import platformdirs
 
     for name, no, color in (
@@ -49,9 +52,14 @@ def run_activity_browser():
     import multiprocessing
 
     multiprocessing.freeze_support()
+    if sys.argv[1:2] == ["--workspace-worker"]:
+        from activity_browser.bwutils.workspace_engine import main
+
+        return main(*sys.argv[2:])
     from . import __main__ as ab_main
 
     ab_main.run_activity_browser()
 
 
-setup_logging()
+if not _workspace_worker:
+    setup_logging()

@@ -63,7 +63,7 @@ class ActivityOpen(ABAction):
 
             # Create a details page for the activity
             page = pages.ActivityDetailsPage(act)
-            central = app.main_window.centralWidget()
+            central = app.main_window.show_browser()
 
             # Add the details page to the "Activity Details" group in the central widget
             central.addToGroup("Activity Details", page)

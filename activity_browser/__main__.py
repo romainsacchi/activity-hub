@@ -5,7 +5,6 @@ if __name__ == '__main__':
     multiprocessing.freeze_support()
 
 import sys
-import os
 import traceback
 from importlib import metadata
 
@@ -19,7 +18,7 @@ if sys.platform == "win32":
 
 from loguru import logger
 import platformdirs
-from .static.icons import main
+from .ui.icons import qicons
 
 
 
@@ -61,12 +60,17 @@ class ABLoader(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowFlags(Qt.FramelessWindowHint)
-        self.setWindowTitle("Activity Browser Launcher")
+        self.setWindowTitle("Activity Hub Launcher")
         self.setFixedSize(500, 300)
 
-        logo_pixmap = QtGui.QPixmap(os.path.join(main.__path__[0], "activitybrowser.png")).scaledToHeight(200, mode=Qt.TransformationMode.SmoothTransformation)
         logo_label = QtWidgets.QLabel(self)
-        logo_label.setPixmap(logo_pixmap)
+        logo_label.setPixmap(qicons.hub.pixmap(156, 156))
+
+        title_label = QtWidgets.QLabel("Activity Hub", self)
+        title_font = title_label.font()
+        title_font.setPointSize(22)
+        title_font.setBold(True)
+        title_label.setFont(title_font)
 
         self.text_label = QtWidgets.QLabel("Initializing", self)
         self.text_label.setContentsMargins(0, 0, 30, 0)
@@ -75,6 +79,7 @@ class ABLoader(QtWidgets.QWidget):
 
         layout = QtWidgets.QVBoxLayout()
         layout.addWidget(logo_label, alignment=Qt.AlignCenter)
+        layout.addWidget(title_label, alignment=Qt.AlignCenter)
         layout.addWidget(self.text_label, alignment=Qt.AlignmentFlag.AlignRight)
         layout.addWidget(loading_bar)
         layout.setContentsMargins(0, 35, 0, 0)
@@ -106,7 +111,7 @@ class ABLoader(QtWidgets.QWidget):
 
             load_plugins()
 
-            app.main_window.show()
+            app.main_window.show_startup_window()
             if "--no-checks" not in sys.argv:
                 from activity_browser.app.actions import CheckForUpdates
 
@@ -230,7 +235,7 @@ def run_activity_browser_no_launcher():
 
         load_plugins()
 
-        application.main_window.show()
+        application.main_window.show_startup_window()
         if "--no-checks" not in sys.argv:
             from activity_browser.app.actions import CheckForUpdates
 

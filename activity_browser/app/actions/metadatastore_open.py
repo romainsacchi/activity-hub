@@ -17,5 +17,5 @@ class MetaDataStoreOpen(ABAction):
     def run():
         from activity_browser.app import pages
         page = pages.MetaDataStorePage()
-        central = app.main_window.centralWidget()
+        central = app.main_window.show_browser()
         central.addToGroup("DEBUG", page)

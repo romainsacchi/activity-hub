@@ -74,7 +74,7 @@ def test_process_open(basic_database):
 
     app.actions.ActivityOpen.run([process.key])
 
-    group = app.main_window.centralWidget().groups["Activity Details"]
+    group = app.main_window.central_widget.groups["Activity Details"]
     assert "activity_details_basic_process" in [group.widget(i).objectName() for i in range(group.count())]
 
 

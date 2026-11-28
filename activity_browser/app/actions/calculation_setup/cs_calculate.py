@@ -79,7 +79,7 @@ class CSCalculate(ABAction):
             mc = MonteCarloLCA(cs_name, cs=active_cs)
 
             page = pages.LCAResultsPage(cs_name, mlca, contributions, mc)
-            central = app.main_window.centralWidget()
+            central = app.main_window.show_browser()
         except:
             dialog.close()
             raise

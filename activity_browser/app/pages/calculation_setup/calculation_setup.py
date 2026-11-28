@@ -47,6 +47,9 @@ class CalculationSetupPage(widgets.ABAbstractPage):
         top_layout.addWidget(widgets.ABLabel.demiBold("    Reference flows:", self))
         top_layout.addStretch()
         top_layout.addWidget(self.type_dropdown)
+        open_in_edges = QtWidgets.QPushButton("Open in edges", self)
+        open_in_edges.clicked.connect(lambda: app.main_window.open_edges_setup(self.calculation_setup_name))
+        top_layout.addWidget(open_in_edges)
         top_layout.addWidget(self.run_button)
 
         # Add fu label and view to the layout

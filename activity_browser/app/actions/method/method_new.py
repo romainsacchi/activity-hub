@@ -69,7 +69,7 @@ class MethodNew(ABAction):
         from activity_browser.app import pages
         
         page = pages.ImpactCategoryDetailsPage(new_name)
-        central = app.main_window.centralWidget()
+        central = app.main_window.show_browser()
         central.addToGroup("Characterization Factors", page)
         
         # Set the page to edit mode

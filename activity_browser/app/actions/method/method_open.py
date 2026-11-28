@@ -22,7 +22,7 @@ class MethodOpen(ABAction):
 
         for name in method_names:
             page = pages.ImpactCategoryDetailsPage(name)
-            central = app.main_window.centralWidget()
+            central = app.main_window.show_browser()
 
             central.addToGroup("Characterization Factors", page)
 

@@ -6,6 +6,7 @@ import bw2data as bd
 import pandas as pd
 
 from activity_browser import app
+from activity_browser.app.workspace_previews import HubReferenceFlow
 from activity_browser.ui import widgets, icons, delegates, core
 from activity_browser.bwutils.calculation_setup import active_flags
 from activity_browser.bwutils.commontasks import is_node_product_or_waste
@@ -46,7 +47,12 @@ class FunctionalUnitSection(QtWidgets.QWidget):
         keys, amounts = [], []
         cols = ["unit", "name", "product", "location", "database", "processor", "type"]
 
-        for fu in self.calculation_setup.get("inv", []):
+        setups = self.calculation_setup.get("inv", [])
+        flags = [
+            active for fu, active in zip(setups, active_flags(self.calculation_setup, "inv"))
+            for _ in fu
+        ]
+        for fu in setups:
             for key, amount in fu.items():
                 keys.append(key)
                 amounts.append(amount)
@@ -59,7 +65,6 @@ class FunctionalUnitSection(QtWidgets.QWidget):
                 ]
             )
 
-        flags = active_flags(self.calculation_setup, "inv")
         rows = []
         for index, (key, amount) in enumerate(zip(keys, amounts)):
             if key in app.metadata.keys:
@@ -108,6 +113,7 @@ class FunctionalUnitView(CSTableView):
                                text="Open process" if len(p.selected_processes()) == 1 else "Open processes",
                                enable=len(p.selected_processes()) > 0
                                ),
+            lambda m, p: p.add_hub_actions(m),
             lambda m: m.addSeparator(),
             lambda m, p: m.add(app.actions.CSDeleteFunctionalUnit, p.cs_name(), p.selected_row_indices(),
                                text="Delete Functional Unit" if len(p.selected_processes()) == 1 else "Delete Functional Units",
@@ -181,6 +187,33 @@ class FunctionalUnitView(CSTableView):
     
     def selected_processes(self):
         return list(set(self.model().values_from_indices("_processor_key", self.selectedIndexes())))
+
+    def add_hub_actions(self, menu):
+        rows = self.selectionModel().selectedRows()
+        setup = bd.calculation_setups.get(self.cs_name(), {})
+        source_rows = [
+            index for index, demand in enumerate(setup.get("inv", [])) for _ in demand
+        ]
+        selected = {source_rows[row.row()] for row in rows if row.row() < len(source_rows)}
+        if selected:
+            menu.addSeparator()
+            menu.callback("Open in edges", app.main_window.open_edges_setup, [self.cs_name(), selected])
+        if len(rows) != 1:
+            return
+        row = self.model().row(rows[0])
+        if row is None or pd.isna(row["product"]):
+            return
+        flow = HubReferenceFlow(
+            name=row["product"],
+            amount=float(row["amount"]),
+            unit=row["unit"] if pd.notna(row["unit"]) else "",
+            setup=row["_cs_name"],
+            location=row["location"] if pd.notna(row["location"]) else "",
+            key=row["_activity_key"],
+        )
+        menu.callback("Set as hub reference flow", app.main_window.set_hub_reference, [flow])
+        if selected and any(active_flags(setup, "inv")[index] for index in selected):
+            menu.callback("Open in TRAILS", app.main_window.open_trails_reference, [flow])
 
 
 class FunctionalUnitModel(CSListModel):
