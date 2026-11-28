@@ -3,14 +3,56 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from activity_browser.bwutils.updates import (
     UpdateCheckResult,
+    WorkspaceRelease,
     check_for_updates,
+    check_workspace_update,
     detect_install_channel,
     display_version,
     normalize_base_version,
     should_show_auto_prompt,
 )
+
+
+@pytest.mark.parametrize(
+    ("installed", "latest"), [("1.0", "1.1"), ("1.0a1", "2.0a1")]
+)
+def test_workspace_update_chooses_a_compatible_published_release(monkeypatch, installed, latest):
+    monkeypatch.setattr("activity_browser.bwutils.updates.python_version", lambda: "3.12.6")
+    response = MagicMock()
+    response.json.return_value = {
+        "files": [
+            {"filename": "brightpath-1.0.tar.gz"},
+            {"filename": "brightpath-1.1-py3-none-any.whl"},
+            {"filename": "brightpath-1.2.tar.gz", "yanked": ""},
+            {"filename": "brightpath-1.3.tar.gz", "requires-python": ">=3.13"},
+            {"filename": "brightpath-1.4-cp27-cp27m-win32.whl"},
+            {"filename": "brightpath-2.0a1.tar.gz"},
+        ]
+    }
+    with patch("requests.get", return_value=response) as request:
+        result = check_workspace_update("BrightPath", installed)
+    assert result == WorkspaceRelease(latest, f"https://pypi.org/project/brightpath/{latest}/")
+    request.assert_called_once_with(
+        "https://pypi.org/simple/brightpath/",
+        headers={"Accept": "application/vnd.pypi.simple.v1+json"},
+        timeout=5.0,
+    )
+
+
+def test_activity_browser_workspace_uses_its_installation_channel():
+    result = UpdateCheckResult(
+        "stand-alone", "3.0.0-stand-alone", "3.0.0",
+        latest_display="3.1.0-stand-alone", update_available=True,
+        release_page_url="https://example.org/activity-browser/releases/3.1.0",
+    )
+    with patch("activity_browser.bwutils.updates.check_for_updates", return_value=result) as check:
+        release = check_workspace_update("activity-browser", "3.0.0")
+    assert release == WorkspaceRelease(result.latest_display, result.release_page_url)
+    check.assert_called_once_with(current_version="3.0.0", timeout=5.0)
 
 
 def test_normalize_strips_stand_alone_tag_suffix():

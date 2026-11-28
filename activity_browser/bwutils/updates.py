@@ -1,11 +1,15 @@
-"""Channel-local Activity Browser update checks (no Qt)."""
+"""Activity Browser and workspace release checks (no Qt)."""
 from __future__ import annotations
 
 import os
 import sys
 from dataclasses import dataclass
+from platform import python_version
 from typing import Literal
 
+from packaging.specifiers import SpecifierSet
+from packaging.tags import sys_tags
+from packaging.utils import canonicalize_name, parse_sdist_filename, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 InstallChannel = Literal["pip", "conda", "stand-alone"]
 STAND_ALONE_SUFFIX = "-stand-alone"
@@ -50,6 +54,12 @@ class UpdateCheckResult:
     release_page_url: str | None = None
     docs_url: str | None = None
     error: str | None = None
+
+
+@dataclass(frozen=True)
+class WorkspaceRelease:
+    version: str
+    url: str
 
 
 def detect_install_channel() -> InstallChannel:
@@ -228,6 +238,63 @@ def _check_stand_alone(base: UpdateCheckResult, timeout: float) -> UpdateCheckRe
         else GITHUB_RELEASES_PAGE,
         docs_url=docs,
     )
+
+
+def check_workspace_update(
+    distribution: str, installed: str, *, timeout: float = 5.0
+) -> WorkspaceRelease | None:
+    """Find a newer published release for the workspace package."""
+    name = canonicalize_name(distribution)
+    if name == "activity-browser":
+        result = check_for_updates(current_version=installed, timeout=timeout)
+        if result.error:
+            raise ValueError(result.error)
+        if not result.update_available:
+            return None
+        if result.channel == "conda":
+            url = "https://anaconda.org/lca/activity-browser/files"
+        else:
+            url = result.release_page_url or f"https://pypi.org/project/{name}/{result.latest_base}/"
+        return WorkspaceRelease(result.latest_display, url)
+
+    current = _parse(installed)
+    if current is None:
+        return None
+
+    import requests
+
+    response = requests.get(
+        f"https://pypi.org/simple/{name}/",
+        headers={"Accept": "application/vnd.pypi.simple.v1+json"},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    python = python_version()
+    supported_tags = set(sys_tags())
+    latest = current
+    for file in response.json()["files"]:
+        if file.get("yanked", False) is not False:
+            continue
+        filename = file["filename"]
+        try:
+            if filename.endswith(".whl"):
+                _, version, _, tags = parse_wheel_filename(filename)
+                if not supported_tags.intersection(tags):
+                    continue
+            else:
+                _, version = parse_sdist_filename(filename)
+            requires_python = SpecifierSet(file.get("requires-python") or "")
+        except ValueError:
+            continue
+        if (
+            version > latest
+            and (current.is_prerelease or not version.is_prerelease)
+            and requires_python.contains(python, prereleases=True)
+        ):
+            latest = version
+    if latest > current:
+        return WorkspaceRelease(str(latest), f"https://pypi.org/project/{name}/{latest}/")
+    return None
 
 
 def format_terminal_notice(result: UpdateCheckResult) -> str | None:

@@ -111,8 +111,9 @@ class ABLoader(QtWidgets.QWidget):
 
             load_plugins()
 
-            app.main_window.show_startup_window()
-            if "--no-checks" not in sys.argv:
+            check_updates = "--no-checks" not in sys.argv
+            app.main_window.show_startup_window(check_updates=check_updates)
+            if check_updates:
                 from activity_browser.app.actions import CheckForUpdates
 
                 CheckForUpdates.schedule_startup_check()
@@ -235,8 +236,9 @@ def run_activity_browser_no_launcher():
 
         load_plugins()
 
-        application.main_window.show_startup_window()
-        if "--no-checks" not in sys.argv:
+        check_updates = "--no-checks" not in sys.argv
+        application.main_window.show_startup_window(check_updates=check_updates)
+        if check_updates:
             from activity_browser.app.actions import CheckForUpdates
 
             CheckForUpdates.schedule_startup_check()

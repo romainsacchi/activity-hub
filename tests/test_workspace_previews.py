@@ -1,5 +1,6 @@
 from importlib import metadata
 from pathlib import Path
+from threading import Event
 import tomllib
 from unittest.mock import patch
 
@@ -9,7 +10,8 @@ from packaging.utils import canonicalize_name
 from qtpy import QtCore, QtGui, QtWidgets
 
 from activity_browser.app import application
-from activity_browser.app.workspace_resources import WORKSPACE_RESOURCES
+from activity_browser.app.workspace_resources import WORKSPACE_RESOURCES, WorkspaceResourcesBar
+from activity_browser.bwutils.updates import WorkspaceRelease
 from activity_browser.ui.icons import qicons
 
 
@@ -274,6 +276,7 @@ def test_workspace_resource_links_and_versions_follow_navigation(main_window, qt
                     if name in {"Activity Browser", "BrightPath", "TRAILS"} else resources.reference_version
                 )
                 assert version.text() == expected
+                assert not bar.update_release.isEnabled()
                 qtbot.mouseClick(bar.widgetForAction(bar.repository), left)
                 qtbot.mouseClick(bar.widgetForAction(bar.documentation), left)
                 qtbot.mouseClick(bar.widgetForAction(bar.report_issue), left)
@@ -282,6 +285,64 @@ def test_workspace_resource_links_and_versions_follow_navigation(main_window, qt
         assert bar.isHidden()
     finally:
         window.show_browser()
+
+
+def test_workspace_update_button_uses_only_the_current_library(qtbot, monkeypatch):
+    bar = WorkspaceResourcesBar()
+    qtbot.addWidget(bar)
+    bar.show()
+    release = WorkspaceRelease("1.1", "https://pypi.org/project/premise/1.1/")
+    calls = []
+    opened = []
+    premise_started = Event()
+    complete_premise = Event()
+
+    def installed_version(distribution):
+        if distribution == "shrecc":
+            raise metadata.PackageNotFoundError(distribution)
+        return "1.0"
+
+    def check(distribution, installed):
+        calls.append((distribution, installed))
+        if distribution == "premise":
+            premise_started.set()
+            if complete_premise.wait(5):
+                return release
+        if distribution == "brightpath":
+            raise OSError("offline")
+        return None
+
+    monkeypatch.setattr(metadata, "version", installed_version)
+    monkeypatch.setattr("activity_browser.app.workspace_resources.check_workspace_update", check)
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    bar.set_update_checks_enabled(True)
+    bar.set_workspace("Premise")
+    try:
+        assert not bar.update_release.isEnabled()
+        qtbot.waitUntil(premise_started.is_set)
+        bar.set_workspace("edges")
+        qtbot.waitUntil(lambda: bar.update_release.toolTip() == "No newer release found.")
+    finally:
+        complete_premise.set()
+    qtbot.waitUntil(lambda: ("premise", "1.0") in bar._update_results)
+    assert not bar.update_release.isEnabled()
+    bar.set_workspace("Premise")
+    assert bar.update_release.isEnabled()
+    assert "Version 1.1 is available" in bar.update_release.toolTip()
+    qtbot.mouseClick(bar.widgetForAction(bar.update_release), QtCore.Qt.MouseButton.LeftButton)
+    assert opened == [release.url]
+    assert calls.count(("premise", "1.0")) == 1
+    bar._update_timer.timeout.emit()
+    qtbot.waitUntil(lambda: bar.update_release.isEnabled())
+    assert calls.count(("premise", "1.0")) == 2
+
+    bar.set_workspace("SHRECC")
+    assert not bar.update_release.isEnabled()
+    assert ("shrecc", "1.0") not in calls
+
+    bar.set_workspace("BrightPath")
+    qtbot.waitUntil(lambda: bar.update_release.toolTip().startswith("Could not check"))
+    assert not bar.update_release.isEnabled()
 
 
 def test_staged_output_is_deduplicated_and_scoped_to_project(qtbot, tmp_path):

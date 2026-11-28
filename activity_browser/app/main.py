@@ -272,7 +272,8 @@ class MainWindow(widgets.ABMainWindow):
     def show_hub(self):
         self._open_workspace("Hub")
 
-    def show_startup_window(self):
+    def show_startup_window(self, *, check_updates=False):
+        self._workspace_resources.set_update_checks_enabled(check_updates)
         self.show_hub()
         screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or self.screen()
         if screen is not None:

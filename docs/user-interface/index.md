@@ -19,6 +19,8 @@ Use the left sidebar to switch workspaces. On **Hub**, **Explore workspaces** de
 
 Above each workspace, **Repository** and **Documentation** open the tool’s source and guide. **Report an issue** opens the tool’s issue tracker or, for SHRECC, starts an email draft to its maintainer. Specialist workspaces use the packages installed with Activity Hub. The toolbar shows the installed version. If a workspace library is unavailable in the installation, its workspace explains the problem.
 
+Activity Hub checks installed libraries for newer releases as you browse workspaces and refreshes the active workspace’s check hourly. **Update available** opens the release information when a newer version is found. Activity Browser checks its installation channel, and the other workspaces check PyPI.
+
 Select **Activity Browser** to manage your databases, build calculation setups, or return to your open tabs. The active Brightway project is visible in the header across workspaces.
 
 Use **Open in edges** on a calculation setup to review its active reference flows. To start with specific rows, select them and right-click **Open in edges**. Review the quantities, choose a regionalized method, and run the assessment. Separate setup rows produce separate scores. A composite row produces one score. The exchange table reports which exchanges received a factor and shows their amounts, factors, and impacts. Use **Refresh from calculation setup** to apply later edits from the source.
