@@ -17,7 +17,7 @@ Use the left sidebar to switch workspaces. On **Hub**, **Explore workspaces** de
 - **Impact assessment** includes edges, Pathways, and TRAILS.
 - **Datasets** includes BrightPath and CLIC.
 
-Above each workspace, **Repository** and **Documentation** open the tool’s source and guide. Specialist workspaces use the packages installed with Activity Hub. The toolbar shows the installed version. If a workspace library is unavailable in the installation, its workspace explains the problem.
+Above each workspace, **Repository** and **Documentation** open the tool’s source and guide. **Report an issue** opens the tool’s issue tracker or, for SHRECC, starts an email draft to its maintainer. Specialist workspaces use the packages installed with Activity Hub. The toolbar shows the installed version. If a workspace library is unavailable in the installation, its workspace explains the problem.
 
 Select **Activity Browser** to manage your databases, build calculation setups, or return to your open tabs. The active Brightway project is visible in the header across workspaces.
 

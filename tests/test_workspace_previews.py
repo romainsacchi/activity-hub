@@ -248,6 +248,7 @@ def test_workspace_resource_links_and_versions_follow_navigation(main_window, qt
     sidebar = window.findChild(QtWidgets.QToolBar, "workspace-sidebar")
     actions = {action.text(): action for action in sidebar.actions() if action.isCheckable()}
     bar = window.findChild(QtWidgets.QToolBar, "workspace-resources")
+    assert bar.actions().index(bar.report_issue) == bar.actions().index(bar.documentation) + 1
     version = bar.findChild(QtWidgets.QLabel, "workspace-version")
     opened = []
     left = QtCore.Qt.MouseButton.LeftButton
@@ -275,7 +276,8 @@ def test_workspace_resource_links_and_versions_follow_navigation(main_window, qt
                 assert version.text() == expected
                 qtbot.mouseClick(bar.widgetForAction(bar.repository), left)
                 qtbot.mouseClick(bar.widgetForAction(bar.documentation), left)
-                assert opened[-2:] == [resources.repository, resources.documentation]
+                qtbot.mouseClick(bar.widgetForAction(bar.report_issue), left)
+                assert opened[-3:] == [resources.repository, resources.documentation, resources.issue_url]
         window.show_hub()
         assert bar.isHidden()
     finally:
