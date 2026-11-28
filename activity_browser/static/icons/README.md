@@ -9,9 +9,22 @@ This directory contains all icon files used throughout Activity Browser, includi
 ## Directory Structure
 
 - **`main/`** - Main application icon in various sizes and formats
+- **`workspaces/`** - Project-published artwork for the Activity Hub sidebar
 - **`context/`** - Context menu icons
 - **`nodes/`** - Node type icons (for graph visualizations)
 - **`metaprocess/`** - Meta-process related icons
+
+## Workspace artwork
+
+The sidebar uses the Activity Browser icon from `main/` and the artwork published by these projects.
+
+- [edges](https://github.com/Laboratory-for-Energy-Systems-Analysis/edges/blob/main/assets/permanent/edges_logo_tight_frame.png)
+- [Premise](https://github.com/polca/premise/blob/master/docs/_static/premise-logo.png)
+- [TRAILS](https://github.com/Laboratory-for-Energy-Systems-Analysis/trails/blob/main/assets/permanent/trails_logo_grey_on_white_without_name.png)
+- [CLIC](https://clic.psi.ch/static/img/favicon.svg)
+- [Pathways](https://github.com/polca/pathways/blob/main/assets/pathways-high-resolution-logo-transparent.png)
+
+SHRECC uses the project name as its sidebar label.
 
 ## File Formats
 

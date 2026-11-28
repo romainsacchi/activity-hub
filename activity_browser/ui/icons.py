@@ -24,6 +24,14 @@ icons = dict(
 
     # MAIN
     ab = create_path("main", "activitybrowser.png"),
+    hub = create_path("main", "activityhub-slate-vermilion.png"),
+
+    # Workspace branding
+    edges = create_path("workspaces", "edges.png"),
+    premise = create_path("workspaces", "premise.png"),
+    trails = create_path("workspaces", "trails.png"),
+    clic = create_path("workspaces", "clic.svg"),
+    pathways = create_path("workspaces", "pathways.png"),
 
     # arrows
     right = create_path("main", "right.png"),

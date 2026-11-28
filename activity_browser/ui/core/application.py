@@ -1,13 +1,13 @@
 import os
 import sys
-from pathlib import Path
 from loguru import logger
 
 from qtpy import QtGui, QtWidgets, QtCore, PYSIDE6
 from qtpy.QtCore import Qt, Signal
 from qtpy.QtGui import QFontDatabase
 
-from activity_browser.static import fonts, icons
+from activity_browser.static import fonts
+from activity_browser.ui.icons import qicons
 
 
 _OFFSCREEN_FLAGS = ("--disable-gpu", "--disable-gpu-compositing", "--no-sandbox")
@@ -83,8 +83,7 @@ class ABApplication(QtWidgets.QApplication):
         QFontDatabase.addApplicationFont(fonts.__path__[0] + "/notosans.ttf")
 
     def set_icon(self):
-        app_icon = QtGui.QIcon(str(Path(icons.__path__[0]).joinpath("main", "ab-small.png")))
-        self.setWindowIcon(app_icon)
+        self.setWindowIcon(qicons.hub)
 
     def pyside6_setup(self):
         from qtpy.QtWebEngineQuick import QtWebEngineQuick
