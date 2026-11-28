@@ -33,6 +33,7 @@ classifiers = [
 ]
 requires-python = ">=3.11, <3.15"
 dependencies = [
+    "ab-plugin-clic==0.1.0a2",
     "arrow",
     "bw2analyzer>=0.11.5",
     "bw2calc>=2.0",
@@ -43,6 +44,7 @@ dependencies = [
     "bw_graph_tools>=0.7",
     "bw_processing>=1.0",
     "bw_simapro_csv >=0.2.6",
+    "edges>=1.5.2,<1.6; python_version < '3.13'",
     "ecoinvent_interface",
     # Cap below 1.0: AB's Monte Carlo ResourceGroup patch still imports
     # matrix_utils.aggregation (removed in 1.0) and needs a rewrite before
@@ -52,6 +54,9 @@ dependencies = [
     "networkx",
     "numpy>=1.26",
     "pandas>=2.3,<4",
+    "pathways>=1.0.3,<1.1; python_version < '3.13'",
+    # The released Premise distribution does not yet include the TRAILS exporter.
+    "premise @ https://github.com/polca/premise/archive/9059f2fbdbe1eea8a8fb84626f838eb2f150f31c.tar.gz ; python_version >= '3.12'",
     "py7zr>=1.0",
     "pyperclip",
     # Cap below 6.12: QThread.eventDispatcher() returns a deleted shiboken
@@ -63,6 +68,10 @@ dependencies = [
     "qtpy",
     "salib>=1.4",
     "scipy>=1.10",
+    # SHRECC 0.2 installs Intel MKL through pypardiso.
+    "shrecc>=0.2,<0.3; (platform_system == 'Windows' or platform_system == 'Linux') and (platform_machine == 'AMD64' or platform_machine == 'x86_64')",
+    # Use the TRAILS 1.2.0 release commit while its PyPI release is pending.
+    "trails-lca @ https://github.com/Laboratory-for-Energy-Systems-Analysis/trails/archive/d6d6ca6e53dd712c0fac04f07cf5961fd7dc9663.tar.gz ; python_version >= '3.12'",
     "loguru>=0.7",
 ]
 
