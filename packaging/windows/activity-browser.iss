@@ -1,4 +1,4 @@
-; Inno Setup script for Activity Browser (Windows x64).
+; Inno Setup script for Activity Hub (Windows x64).
 ; Pass version at compile time, e.g.:
 ;   iscc /DMyAppVersion=3.0.0b202611151932-stand-alone activity-browser.iss
 
@@ -6,7 +6,7 @@
   #define MyAppVersion "dev"
 #endif
 
-#define MyAppName "Activity Browser"
+#define MyAppName "Activity Hub"
 #define MyAppPublisher "Activity Browser contributors"
 #define MyAppURL "https://github.com/LCA-ActivityBrowser/activity-browser"
 #define MyAppExeName "activity-browser.exe"
@@ -27,7 +27,7 @@ DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE.txt
 OutputDir=..\..\dist\installers
 OutputBaseFilename=ActivityBrowser-{#MyAppVersion}-windows-x64-setup
-SetupIconFile=..\..\activity_browser\static\icons\main\activitybrowser.ico
+SetupIconFile=activity-hub.ico
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
@@ -41,7 +41,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 ; PyInstaller onedir: Inno's ignoreversion copy does not remove stale files.
 ; Leftover activity_hub-*.dist-info from earlier stamps makes

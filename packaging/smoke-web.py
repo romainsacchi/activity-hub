@@ -36,13 +36,44 @@ LOOPBACK_TOKEN = re.compile(r"(http://127\.0\.0\.1:\d+/#)[a-zA-Z0-9_-]+")
 def wait_for_service(service, runtime, seconds):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if service.poll() is not None:
+        if service is not None and service.poll() is not None:
             raise RuntimeError(f"Installed launcher exited with status {service.returncode}")
         for descriptor in runtime.glob("web/*/session.json"):
             session = json.loads(descriptor.read_text(encoding="utf-8"))
             return descriptor, session
         time.sleep(0.2)
     raise TimeoutError("Installed launcher did not start its local web service")
+
+
+def check_windows_shortcut(binary, root, env, seconds):
+    runtime = root / "shortcut-runtime"
+    launch = """
+    $ErrorActionPreference = 'Stop'
+    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+    $path = Join-Path $desktop 'Activity Hub.lnk'
+    if (-not (Test-Path -LiteralPath $path)) { throw "Missing desktop shortcut: $path" }
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+    if ($shortcut.TargetPath -ne $env:ACTIVITY_HUB_SMOKE_BINARY) {
+        throw "Unexpected desktop shortcut target: $($shortcut.TargetPath)"
+    }
+    Start-Process -FilePath $path
+    """
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", launch],
+                   env={**env, "ACTIVITY_HUB_RUNTIME_DIR": str(runtime),
+                        "ACTIVITY_HUB_SMOKE_BINARY": str(binary)}, check=True, timeout=seconds)
+    descriptor, session = wait_for_service(None, runtime, seconds)
+    probe = Request(f"http://127.0.0.1:{session['port']}/api/session",
+                    headers={"Authorization": f"Bearer {session['token']}"})
+    try:
+        with build_opener(ProxyHandler({})).open(probe, timeout=seconds) as response:
+            assert json.load(response) == {"application": "Activity Hub"}
+    finally:
+        assert request_quit(session, seconds)
+    deadline = time.monotonic() + seconds
+    while descriptor.exists() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not descriptor.exists(), "The shortcut-launched service did not exit"
+    print("The installed Activity Hub desktop shortcut launched the local web service.", flush=True)
 
 
 def request_quit(session, seconds, *, confirmed=False):
@@ -4005,7 +4036,8 @@ def check_results_redesign(page, origin, token, root):
           "near-zero ranking, simulation matching, sensitivity intervals and representative exports passed.", flush=True)
 
 
-def run(binary, seconds, *, suppliers=0, compact_layout=False, browser_name="chromium", visual_case=None, results_cases=False):
+def run(binary, seconds, *, suppliers=0, compact_layout=False, browser_name="chromium", visual_case=None,
+        results_cases=False, windows_shortcut=False):
     fixture = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "web_preview_project.py"
     with tempfile.TemporaryDirectory(prefix="activity-hub installer ") as temporary:
         root = Path(temporary)
@@ -4018,6 +4050,8 @@ def run(binary, seconds, *, suppliers=0, compact_layout=False, browser_name="chr
             env["XDG_DATA_HOME"] = str(root / "appdata")
         fixture_options = ["--results-cases"] if results_cases else []
         subprocess.run([sys.executable, str(fixture), "--suppliers", str(suppliers), *fixture_options], cwd=root, env=env, check=True, timeout=seconds)
+        if windows_shortcut:
+            check_windows_shortcut(binary, root, env, seconds)
         args = [str(binary), "--no-browser", "--project", "Alpine materials", "--data-directory", str(data)]
         log = root / "launcher.log"
         with log.open("w", encoding="utf-8") as output:
@@ -4072,6 +4106,7 @@ if __name__ == "__main__":
     parser.add_argument("--browser", choices=("chromium", "firefox", "webkit"), default="chromium",
                         help="browser engine for the compact and visual layout checks")
     parser.add_argument("--evidence", type=Path, help="save visual refresh screenshots to this directory")
+    parser.add_argument("--windows-shortcut", action="store_true", help="first launch the installed Windows desktop shortcut")
     options = parser.parse_args()
     if options.visual_refresh:
         for name in ("AB_TEST_PATHWAYS_PACKAGE", "AB_TEST_TRAILS_PACKAGE"):
@@ -4094,7 +4129,7 @@ if __name__ == "__main__":
                 visual_case=check_results_redesign, results_cases=True)
         else:
             run(binary, options.timeout, suppliers=72 if options.compact_layout else 0,
-                compact_layout=options.compact_layout, browser_name=options.browser)
+                compact_layout=options.compact_layout, browser_name=options.browser, windows_shortcut=options.windows_shortcut)
     except Exception as error:
         message = LOOPBACK_TOKEN.sub(r"\1[redacted]", str(error))
         raise SystemExit(f"Installer web smoke failed: {message}") from None

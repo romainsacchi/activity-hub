@@ -68,5 +68,9 @@ BIN="$(resolve_binary)"
 if [[ "$(uname -s)" == Linux* ]]; then
   export APPIMAGE_EXTRACT_AND_RUN=1
 fi
+smoke_args=()
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) smoke_args+=(--windows-shortcut) ;;
+esac
 smoke_python="${ACTIVITY_HUB_SMOKE_PYTHON:-python}"
-"$smoke_python" -u packaging/smoke-web.py "$BIN" 2>&1 | tee "${ROOT}/dist/smoke-web.log"
+"$smoke_python" -u packaging/smoke-web.py "$BIN" "${smoke_args[@]}" 2>&1 | tee "${ROOT}/dist/smoke-web.log"

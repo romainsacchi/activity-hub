@@ -12,6 +12,8 @@ license_file = spec_root / "LICENSE.txt"
 copyright_file = spec_root / "COPYRIGHT.txt"
 icon_ico = spec_root / "activity_browser" / "static" / "icons" / "main" / "activitybrowser.ico"
 icon_png = spec_root / "activity_browser" / "static" / "icons" / "main" / "activityhub-slate-vermilion.png"
+if sys.platform == "win32":
+    icon_ico = spec_root / "packaging" / "windows" / "activity-hub.ico"
 
 binaries = []
 extra_datas = []
