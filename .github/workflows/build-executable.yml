@@ -4,6 +4,9 @@ name: Build Executable
 # use Actions → Run workflow and pick branch `dev` (or another ref that has
 # this file). See packaging/README.md.
 on:
+  # Run the Windows installer checks on the dedicated test branch.
+  push:
+    branches: [codex/windows-installer]
   workflow_dispatch:
     inputs:
       ab_version:
@@ -21,11 +24,6 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x64
-          # Ubuntu 22.04 → glibc 2.35 baseline for a portable AppImage (#1818).
-          - os: ubuntu-22.04
-            platform: linux-x86_64
-          - os: macos-latest
-            platform: macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
