@@ -2491,7 +2491,8 @@ def check_flow_column_preferences(target, origin, token, activity, product_id):
     expect(provider_choice).to_be_focused()
     input_choices.get_by_role("checkbox", name="Comment", exact=True).check()
     assert target.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    target.set_viewport_size({"width": 1400, "height": 1000})
+    # This second browser view can have both the navigation and Project outputs panes open.
+    target.set_viewport_size({"width": 1720, "height": 1000})
     for region, shown, hidden in ((outputs, "provider", "comment"), (inputs, "comment", "provider")):
         expect(region.locator(f'th[data-flow-column="{shown}"]')).to_be_visible()
         expect(region.locator(f'th[data-flow-column="{hidden}"]')).to_be_hidden()
