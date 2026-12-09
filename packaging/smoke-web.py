@@ -2675,6 +2675,16 @@ def check_browser(page, origin, token, root):
     assert clipboard_lines[:1] == ["Activity Hub process selection"], (
         "The inventory clipboard did not include the process-selection heading."
     )
+    paste_target = page.locator(".inventory-copy-target")
+    paste_target.evaluate("""(target, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', text);
+        target.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData}));
+    }""", "\r\n".join(clipboard_lines))
+    copy_review = page.locator(".activity-editor").filter(has=page.get_by_role("heading", name="Copy selected processes"))
+    expect(copy_review.get_by_role("listitem")).to_have_text("Stone quarry")
+    copy_review.get_by_role("button", name="Cancel", exact=True).click()
+    print("Windows-style inventory clipboard text reopened the selected process for copying.", flush=True)
     selected_quarry.check()
     page.get_by_role("button", name="Copy selected for scenario file", exact=True).click()
     expect(page.locator("#message")).to_have_text("Scenario Difference File data copied.")

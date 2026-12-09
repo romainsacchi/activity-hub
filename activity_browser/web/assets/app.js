@@ -6564,7 +6564,7 @@ async function openOutputs(expandedOutput) {
 }
 
 const inventoryCopyType = 'application/x-activity-hub-process-selection';
-const inventoryClipboardPrefix = 'Activity Hub process selection\n';
+const inventoryClipboardHeading = 'Activity Hub process selection';
 
 function inventoryTransfer(activities, context) {
   const source = activities[0]?.database;
@@ -6643,9 +6643,10 @@ function enableInventoryDestination(inventory, title, database) {
   inventory.addEventListener('paste', event => {
     if (event.target.closest('textarea, input:not([type=checkbox]), [contenteditable=true]')) return;
     const text = event.clipboardData?.getData('text/plain') || '';
-    if (!text.startsWith(inventoryClipboardPrefix)) return;
+    const lineEnd = text.indexOf('\n');
+    if (lineEnd < 0 || text.slice(0, lineEnd).replace(/\r$/, '') !== inventoryClipboardHeading) return;
     event.preventDefault();
-    try { reviewInventoryTransfer(JSON.parse(text.slice(inventoryClipboardPrefix.length)), title, { destination: database }); }
+    try { reviewInventoryTransfer(JSON.parse(text.slice(lineEnd + 1)), title, { destination: database }); }
     catch (error) { showMessage(error.message, true); }
   });
 }
@@ -6724,7 +6725,7 @@ function inventorySelection(activities, selected, title, refresh) {
       const html = request('activity/manage', { ...context, operation: 'copy-inventory', activities: ids })
         .then(result => new Blob([result.html], { type: 'text/html' }));
       const representations = { 'text/html': html };
-      if (draft) representations['text/plain'] = new Blob([inventoryClipboardPrefix, JSON.stringify(draft)], { type: 'text/plain' });
+      if (draft) representations['text/plain'] = new Blob([inventoryClipboardHeading, '\n', JSON.stringify(draft)], { type: 'text/plain' });
       await navigator.clipboard.write([new ClipboardItem(representations)]);
       showMessage('Selected inventory copied.');
     } catch (error) { showMessage(error.message, true); }
