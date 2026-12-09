@@ -763,6 +763,22 @@ def check_workspace_navigation(page):
     expect(page.get_by_text("2 kilogram", exact=True)).to_be_visible()
     assert parse_qs(urlsplit(page.url).query)["rows"] == ["0"]
     expect(page.get_by_role("button", name="Check local runtime", exact=True)).to_be_enabled()
+    method = {
+        "name": "Regionalized dust", "unit": "kg equivalent", "strategies": ["map_exchanges"],
+        "exchanges": [{
+            "supplier": {"name": "Mineral dust", "operator": "equals", "matrix": "biosphere"},
+            "consumer": {"location": "CH", "operator": "equals", "matrix": "technosphere"},
+            "value": 8,
+        }],
+    }
+    page.get_by_label("Custom method JSON", exact=True).set_input_files({
+        "name": "regionalized-dust.json", "mimeType": "application/json", "buffer": json.dumps(method).encode(),
+    })
+    page.get_by_label("I reviewed the selected providers and amounts", exact=True).check()
+    page.get_by_role("button", name="Run regionalized LCIA", exact=True).click()
+    expect(page.get_by_role("heading", name=re.compile(r"^Regionalized results · edges"))).to_be_visible()
+    expect(page.get_by_text("32 kg equivalent", exact=True)).to_be_visible()
+    print("The captured edges reference flow ran a regionalized calculation and returned 32 kg equivalent.", flush=True)
 
     open_quarry_setup()
     page.get_by_role("button", name="Open flow in TRAILS", exact=True).click()
@@ -901,6 +917,34 @@ def check_clic_catalogue(page):
     page.get_by_role("button", name="Open imported inventory Synthetic CLIC foreground", exact=True).click()
     expect(page.get_by_role("heading", name="Synthetic CLIC foreground", exact=True)).to_be_visible()
     print("The CLIC catalogue filter, version preview, and publication into the Project passed.", flush=True)
+
+
+def check_ecoinvent_archive(page):
+    from runpy import run_path
+
+    fixture = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "web_ecoinvent_release.py"
+    archive = run_path(str(fixture))["release_archive"]()
+    page.get_by_role("button", name="Manage Projects", exact=True).click()
+    create = page.locator("section").filter(has=page.get_by_role("heading", name="Create or duplicate", exact=True))
+    create.get_by_label("New Project name", exact=True).fill("ecoinvent installer fixture")
+    create.get_by_role("button", name="Continue", exact=True).click()
+    expect(page.locator("#project")).to_have_value("ecoinvent installer fixture")
+
+    open_project_view(page, "Databases")
+    page.get_by_role("button", name="Manage databases", exact=True).click()
+    page.get_by_role("button", name="Import ecoinvent", exact=True).click()
+    page.get_by_label("Release source", exact=True).select_option("local")
+    page.get_by_label("Release archive", exact=True).set_input_files({
+        "name": "Illustrative release.7z", "mimeType": "application/x-7z-compressed", "buffer": archive,
+    })
+    page.get_by_label("New biosphere database name", exact=True).fill("Illustrative biosphere")
+    page.get_by_role("button", name="Start import", exact=True).click()
+    job = page.get_by_role("row").filter(has=page.get_by_role("cell", name="Import Illustrative release", exact=True))
+    job.get_by_role("button", name="Open database", exact=True).click()
+    expect(page.get_by_role("heading", name="Illustrative release", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Illustrative process", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Illustrative supplier", exact=True)).to_be_visible()
+    print("The ecoinvent archive published and reopened in a fresh Project with bundled migrations.", flush=True)
 
 
 def check_impact_import(page, root):
@@ -3310,6 +3354,7 @@ def check_browser(page, origin, token, root):
     if os.environ.get("AB_TEST_CLIC_SERVER_READY"):
         check_clic_catalogue(page)
     check_inventory_provider_drag(page, origin, token)
+    check_ecoinvent_archive(page)
 
 
 def check_shared_toolbar(page):

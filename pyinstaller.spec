@@ -107,10 +107,16 @@ block_cipher = None
 # collect_all pulls package data *and* modules. Using only collect_data_files
 # creates an on-disk activity_browser/ tree without .py files, which shadows
 # the frozen package (namespace package) and breaks imports like __main__.
-qt_packages = ("qtpy", "PySide6", "PySide2", "PyQt6", "PyQt5", "shiboken6")
+excluded_modules = ["qtpy", "PySide6", "PySide2", "PyQt6", "PyQt5", "shiboken6"]
+if sys.platform == "win32":
+    # WMI can omit CPU Architecture and abort platform inspection during an edges run.
+    # Without _wmi, Python uses its environment and registry fallback.
+    excluded_modules.append("_wmi")
 ab_datas, ab_binaries, ab_hiddenimports = collect_all("activity_browser")
 for distribution in ("activity-hub", "bw2data", "bw2io", "bw2calc"):
     ab_datas += copy_metadata(distribution)
+# Publishing into a fresh Project initializes bw2io's migrations from these files.
+ab_datas += collect_data_files("bw2io", subdir="data")
 # Tabulator resolves its loaders and parsers by import path when reading a scenario package.
 for workspace_package in ("edges", "pathways", "premise", "shrecc", "tabulator", "trails"):
     if find_spec(workspace_package) is not None:
@@ -155,7 +161,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=list(qt_packages),
+    excludes=excluded_modules,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
