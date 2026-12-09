@@ -7,6 +7,7 @@ from shutil import copy2
 from types import ModuleType
 
 import bw2data as bd
+import numpy as np
 from bw2data.backends import ExchangeDataset
 
 
@@ -26,9 +27,10 @@ class ScenarioInventory:
 
     def write_db_to_brightway(self, name):
         bd.Database(self.source).copy(name)
-        # Premise's fast writer keeps these endpoints in the SQLite columns.
+        # Premise's fast writer retains NumPy scalars and uses SQLite columns for endpoints.
         for exchange in ExchangeDataset.select().where(ExchangeDataset.output_database == name):
             del exchange.data["output"]
+            exchange.data["amount"] = np.float32(exchange.data["amount"])
             exchange.save()
 
 

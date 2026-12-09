@@ -3,6 +3,7 @@ import functools
 import warnings
 from pathlib import Path
 
+import numpy as np
 import tqdm
 from bw2io import BW2Package, ExcelImporter
 from bw2io.errors import InvalidPackage, StrategyError
@@ -182,6 +183,15 @@ class ABExcelImporter(ExcelImporter):
 
 
 
+class _PackageJsonSanitizer(JsonSanitizer):
+    @classmethod
+    def sanitize(cls, data):
+        # Premise's fast SQLite writer retains NumPy scalars in inventory records.
+        if isinstance(data, (np.bool_, np.integer, np.floating)):
+            return data.item()
+        return super().sanitize(data)
+
+
 class ABPackage(BW2Package):
     """Inherits from brightway2 `BW2Package` and handles importing BW2Packages.
 
@@ -196,6 +206,10 @@ class ABPackage(BW2Package):
         "bw2temporalis",
         "bw_functional",
     }
+
+    @classmethod
+    def _write_file(cls, filepath, data):
+        JsonWrapper.dump_bz2(_PackageJsonSanitizer.sanitize(data), filepath)
 
     @classmethod
     def _prepare_obj(cls, obj, backwards_compatible=False):
