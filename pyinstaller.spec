@@ -176,11 +176,13 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 # a Terminal/bash window after the splash. Use a windowed bundle instead.
 # Linux: console has no Finder equivalent; keep True for AppImage stderr.
 _console = sys.platform != "darwin"
+# Premise prints Unicode progress messages even when job output is redirected.
+python_options = [("X utf8", None, "OPTION")] if sys.platform == "win32" else []
 
 exe = EXE(
     pyz,
     a.scripts,
-    [],
+    python_options,
     exclude_binaries=True,
     name="activity-browser",
     debug=False,
