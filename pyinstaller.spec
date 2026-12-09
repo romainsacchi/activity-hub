@@ -125,7 +125,7 @@ for workspace_package in ("edges", "pathways", "premise", "shrecc", "tabulator",
         ab_binaries += workspace_binaries
         ab_hiddenimports += workspace_imports
 # The scenario package readers load geographic definitions, version files and schemas at runtime.
-for support_package in ("constructive_geometries", "datapackage", "tableschema"):
+for support_package in ("constructive_geometries", "datapackage", "tableschema", "wurst"):
     if find_spec(support_package) is not None:
         ab_datas += collect_data_files(support_package)
 binaries += ab_binaries

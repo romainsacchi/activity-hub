@@ -722,6 +722,9 @@ def check_workspace_navigation(page):
             page.get_by_label(draft_field, exact=True).select_option(draft_value)
             expect(page.get_by_text("Captured from Quarry assessment", exact=True)).to_be_visible()
             continue
+        if name == "Premise":
+            page.get_by_role("button", name="Check runtime", exact=True).click()
+            expect(page.get_by_role("status").filter(has_text=re.compile(r"^Premise \d+\.\d+"))).to_be_visible()
         if name in ("TRAILS", "Pathways"):
             expect(page.get_by_label("ecoinvent release for LCIA")).to_have_value("3.12" if name == "TRAILS" else "3.11")
         page.get_by_label(draft_field, exact=True).fill(draft_value)

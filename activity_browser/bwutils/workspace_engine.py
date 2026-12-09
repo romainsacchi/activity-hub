@@ -85,6 +85,8 @@ def _dispatch(config):
             if not hasattr(module.EdgeLCIA, "apply_strategies"):
                 raise ValueError("The selected edges runtime does not expose the regionalized assessment API.")
             result["methods"] = _edges_method_options()
+        if tool == "premise" and not callable(getattr(module, "NewDatabase", None)):
+            raise ValueError("The selected Premise runtime cannot build scenario databases.")
         if tool == "shrecc":
             import bw2calc as bc
 
