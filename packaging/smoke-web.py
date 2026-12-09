@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 from contextlib import suppress
 from functools import partial
 from hashlib import sha256
@@ -2667,8 +2668,13 @@ def check_browser(page, origin, token, root):
         const [item] = await navigator.clipboard.read();
         return (await item.getType('text/html')).text();
     }""")
-    assert all(text in copied_inventory for text in ("<table", "Stone quarry", "Mineral dust"))
-    assert page.evaluate("navigator.clipboard.readText()").startswith("Activity Hub process selection\n")
+    assert all(text in copied_inventory for text in ("<table", "Stone quarry", "Mineral dust")), (
+        "The inventory clipboard did not include the expected HTML table and exchanges."
+    )
+    clipboard_lines = page.evaluate("navigator.clipboard.readText()").splitlines()
+    assert clipboard_lines[:1] == ["Activity Hub process selection"], (
+        "The inventory clipboard did not include the process-selection heading."
+    )
     selected_quarry.check()
     page.get_by_role("button", name="Copy selected for scenario file", exact=True).click()
     expect(page.locator("#message")).to_have_text("Scenario Difference File data copied.")
@@ -4132,4 +4138,7 @@ if __name__ == "__main__":
                 compact_layout=options.compact_layout, browser_name=options.browser, windows_shortcut=options.windows_shortcut)
     except Exception as error:
         message = LOOPBACK_TOKEN.sub(r"\1[redacted]", str(error))
-        raise SystemExit(f"Installer web smoke failed: {message}") from None
+        location = traceback.extract_tb(error.__traceback__)[-1]
+        detail = f" ({message})" if message else ""
+        raise SystemExit(f"Installer web smoke failed at {Path(location.filename).name}:{location.lineno} "
+                         f"with {type(error).__name__}{detail}") from None
