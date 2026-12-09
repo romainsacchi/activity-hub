@@ -12,6 +12,7 @@ This module contains patches and modifications to external libraries to fix bugs
 - **`bw2analyzer/`** - Patches for brightway2-analyzer
 - **`bw2io/`** - Patches for brightway2-io
 - **`ecoinvent_interface/`** - Patches for ecoinvent-interface
+- **`premise_pathways.py`** - Keeps Premise metals diagnostics out of the Pathways activity-variable mapping writer. The scoped change preserves the source scenario mapping for other export steps.
 
 ## Key Files
 

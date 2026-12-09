@@ -4,6 +4,51 @@ from pathlib import Path
 import pytest
 
 
+def test_premise_pathways_mapping_keeps_activities_and_restores_diagnostics(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import yaml
+
+    monkeypatch.chdir(tmp_path)
+    premise = pytest.importorskip("premise")
+    from activity_browser.mod.premise_pathways import create_pathways_datapackage
+
+    exporter = getattr(premise, "PathwaysDataPackage", None)
+    if exporter is None:
+        pytest.skip("This Premise runtime does not provide the Pathways exporter")
+
+    activity = {"name": "metal supplier", "reference product": "metal", "unit": "kilogram"}
+    activity_map = {"transformed activities": [activity]}
+    mapping = {"metals": {
+        **activity_map,
+        "material decisions": [{"activity": activity, "status": "preserved"}],
+        "material update metrics": {"executed pairs": 1},
+        "applied market shares": {"domestic": 1},
+        "market diagnostics": [{"reason": "source markets preserved"}],
+        "resource diagnostics": [{"name": activity["name"], "product": "metal"}],
+        "methodology": {"requested year": 2050},
+    }, "final energy": {"electricity": [activity]}}
+    scenario = {"mapping": mapping}
+
+    class MappingExport(exporter):
+        def create_datapackage(self, *, name, transformations):
+            assert name == "scenario"
+            assert transformations == ["metals"]
+            self.datapackage = SimpleNamespace(scenarios=[scenario])
+            self.variables_name_change = {}
+            self._add_variables_mapping()
+            assert scenario["mapping"] is mapping
+
+    package = object.__new__(MappingExport)
+    create_pathways_datapackage(package, name="scenario", transformations=["metals"])
+
+    data = yaml.safe_load((tmp_path / "pathways_temp/mapping/mapping.yaml").read_text())
+    assert data == {
+        "SE - metals - transformed activities": {"dataset": [activity]},
+        "FE - final energy - electricity": {"dataset": [activity]},
+    }
+
+
 @pytest.mark.parametrize("old_path", [
     "C:\\old Brightway\\source\\activity_browser\\workspace_artifacts\\0123456789abcdef0123456789abcdef\\inventory.zip",
     "/old/Brightway/source/activity_browser/workspace_artifacts/0123456789abcdef0123456789abcdef/inventory.zip",

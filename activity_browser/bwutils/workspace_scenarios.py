@@ -62,13 +62,16 @@ def _premise(config):
         except ImportError as error:
             raise RuntimeError("Select a Premise runtime that exposes TrailsDataPackage for temporal exports.") from error
         exporter = TrailsDataPackage(scenario=scenario, years=config["years"], **options)
+        exporter.create_datapackage(name="scenario", transformations=config["sectors"] or None)
     elif operation == "pathways":
         from premise import PathwaysDataPackage
 
+        from activity_browser.mod.premise_pathways import create_pathways_datapackage
+
         exporter = PathwaysDataPackage(scenarios=[scenario], years=config["years"], **options)
+        create_pathways_datapackage(exporter, name="scenario", transformations=config["sectors"] or None)
     else:
         raise ValueError(f"Unknown Premise output {operation}")
-    exporter.create_datapackage(name="scenario", transformations=config["sectors"] or None)
     for archive in Path.cwd().rglob("scenario.zip"):
         info = inspect_package(archive)
         if info["kind"].lower() == operation:
