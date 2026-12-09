@@ -25,13 +25,6 @@ jobs:
           - os: windows-latest
             platform: windows-x64
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-      actions: read
-    env:
-      # Retest the exact candidate on this temporary Windows branch without freezing again.
-      WINDOWS_SMOKE_SOURCE_RUN: '48340141779'
-      WINDOWS_SMOKE_BASE_VERSION: '3.0.2'
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -42,9 +35,7 @@ jobs:
           set -euo pipefail
           # Host image Python only (freeze envs come later; Mac has no setup-python).
           PY="$(command -v python3 || command -v python)"
-          if [[ -n "$WINDOWS_SMOKE_SOURCE_RUN" ]]; then
-            BASE_VERSION="$WINDOWS_SMOKE_BASE_VERSION"
-          elif [[ -n "${{ inputs.ab_version }}" ]]; then
+          if [[ -n "${{ inputs.ab_version }}" ]]; then
             BASE_VERSION="${{ inputs.ab_version }}"
           else
             BASE_VERSION="$("$PY" -c 'import json,urllib.request; print(json.load(urllib.request.urlopen("https://pypi.org/pypi/activity-browser/json"))["info"]["version"])')"
@@ -164,7 +155,6 @@ jobs:
           fi
 
       - name: Build with PyInstaller (onedir)
-        if: env.WINDOWS_SMOKE_SOURCE_RUN == ''
         shell: bash
         run: |
           set -euo pipefail
@@ -179,7 +169,6 @@ jobs:
           fi
 
       - name: Export dependency freeze
-        if: env.WINDOWS_SMOKE_SOURCE_RUN == ''
         shell: bash
         run: |
           set -euo pipefail
@@ -192,7 +181,7 @@ jobs:
           fi
 
       - name: Build Windows installer (Inno Setup)
-        if: runner.os == 'Windows' && env.WINDOWS_SMOKE_SOURCE_RUN == ''
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
@@ -202,33 +191,13 @@ jobs:
             packaging\windows\activity-browser.iss
 
       - name: Upload the Windows installer candidate
-        if: runner.os == 'Windows' && github.ref_name == 'codex/windows-installer' && env.WINDOWS_SMOKE_SOURCE_RUN == ''
+        if: runner.os == 'Windows' && github.ref_name == 'codex/windows-installer'
         uses: actions/upload-artifact@v4
         with:
           name: windows-installer-candidate
           path: dist/installers/*-windows-x64-setup.exe
           if-no-files-found: error
           retention-days: 5
-
-      - name: Download the pinned installer for Windows verification
-        if: runner.os == 'Windows' && env.WINDOWS_SMOKE_SOURCE_RUN != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: windows-installer-candidate
-          path: dist/installers
-          github-token: ${{ github.token }}
-          run-id: ${{ env.WINDOWS_SMOKE_SOURCE_RUN }}
-
-      - name: Confirm the Windows installer checksum
-        if: runner.os == 'Windows' && env.WINDOWS_SMOKE_SOURCE_RUN != ''
-        shell: pwsh
-        run: |
-          $installer = "dist/installers/ActivityBrowser-${env:AB_VERSION}-windows-x64-setup.exe"
-          $actual = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-          if ($actual -ne 'ab13fb81a815e21d591407c0030ab8be81012caebe0d433d5018fc4927e020bd') {
-            throw "Unexpected Windows installer SHA-256 $actual"
-          }
-          Write-Host "Verified Windows installer SHA-256 $actual"
 
       - name: Build macOS DMG
         if: runner.os == 'macOS'
@@ -309,7 +278,7 @@ jobs:
           packaging/smoke-standalone.sh
 
       - name: Collect release-ready files
-        if: success() && env.WINDOWS_SMOKE_SOURCE_RUN == ''
+        if: success()
         shell: bash
         run: |
           mkdir -p dist/upload
@@ -325,14 +294,14 @@ jobs:
           ls -la dist/upload/
 
       - uses: actions/upload-artifact@v4
-        if: success() && env.WINDOWS_SMOKE_SOURCE_RUN == ''
+        if: success()
         with:
           name: ActivityBrowser-${{ env.AB_VERSION }}-${{ matrix.platform }}
           path: dist/upload/*
           if-no-files-found: error
 
-      - name: Upload standalone smoke log
-        if: ${{ !cancelled() }}
+      - name: Upload smoke log on failure
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-log-${{ env.AB_VERSION }}-${{ matrix.platform }}
