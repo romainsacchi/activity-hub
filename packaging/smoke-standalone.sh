@@ -45,12 +45,12 @@ resolve_binary() {
         echo "Installer finished but missing: $bin" >&2
         exit 1
       fi
-      # Guard against upgrade leftovers: only one activity_hub dist-info.
+      # An editable freeze can carry egg-info. Reject duplicate metadata either way.
       local infos
-      infos="$(find "$dest/_internal" -maxdepth 1 -type d -name 'activity_hub-*.dist-info' 2>/dev/null | wc -l | tr -d ' ')"
-      if [[ "${infos}" != "1" ]]; then
-        echo "FAIL: expected exactly one activity_hub-*.dist-info under _internal, found ${infos}:" >&2
-        find "$dest/_internal" -maxdepth 1 -type d -name 'activity_hub-*.dist-info' -print >&2 || true
+      infos="$(find "$dest/_internal" -maxdepth 1 -type d \( -name 'activity_hub-*.dist-info' -o -name 'activity_hub.egg-info' -o -name 'activity_hub-*.egg-info' \) -print)"
+      if [[ -z "$infos" || "$infos" == *$'\n'* ]]; then
+        echo "FAIL: expected one Activity Hub metadata directory under _internal:" >&2
+        printf '%s\n' "$infos" >&2
         exit 1
       fi
       printf '%s' "$bin"

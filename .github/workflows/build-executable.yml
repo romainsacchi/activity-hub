@@ -190,6 +190,15 @@ jobs:
             "/DMyAppVersion=${env:AB_VERSION}" `
             packaging\windows\activity-browser.iss
 
+      - name: Upload the Windows installer candidate
+        if: runner.os == 'Windows' && github.ref_name == 'codex/windows-installer'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-candidate
+          path: dist/installers/*-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 5
+
       - name: Build macOS DMG
         if: runner.os == 'macOS'
         shell: bash
