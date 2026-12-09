@@ -11,7 +11,7 @@ nav_order: 2
 
 Icons beside Activity names distinguish processes, products, waste, and elementary flows. A lock marks a read-only database or Activity.
 
-Open **Flows** to see separate **Outputs** and **Inputs** tables. The arrow beside each heading shows whether flows enter or leave the process. When dragging providers, the receiving table's heading highlights. **Amount** and **Unit** are the first data columns by default, followed by the product or flow, provider, location, and exchange type. The icon next to the product or flow identifies the provider's Activity type. In a narrow pane, the provider details sit under the product. Select a heading to sort its table. In **Flow columns**, choose which details to show in each table. Activity Hub saves both selections and restores them when you relaunch the app.
+Open **Flows** to see separate **Outputs** and **Inputs** tables. The arrow beside each heading shows whether flows enter or leave the process. When dragging providers, the receiving table's heading highlights. **Amount** and **Unit** are the first data columns by default, followed by the product or flow, provider, location, and exchange type. The columns line up when both tables show the same fields. The icon next to the product or flow identifies the provider's Activity type. In a narrow pane, the provider details sit under the product. Select a heading to sort its table. In **Flow columns**, choose which details to show in each table. Activity Hub saves both selections and restores them when you relaunch the app.
 
 Change an editable amount and choose **Save** or **Cancel** in its row. Press Enter in the amount field to save from the keyboard. Select **⋯** in a flow row to open its editor below the table. Select **×** or press Escape to close the editor and return to the row. A **ƒx** symbol marks a formula, and a speech bubble marks a saved comment.
 
@@ -30,6 +30,8 @@ Drop products on **Inputs** to consume them or on **Outputs** to substitute thei
 ## LCA Results
 
 The Results views are in a single row. Use the scroll buttons at the end of the row to reveal more views. You can also focus a view and use the Left and Right arrow keys to move between views, then press Enter to open one. **Plot palette** in **Settings** controls the data-series colors.
+
+In **Sankey**, choose **Full overview** from the **Sankey view** menu to leave the focused process view. Use **Show all** to display every process reached by the current traversal, or **Restore adjusted view** to return to your last adjusted view. Select **Fit graph** to fit the diagram on screen.
 
 ## Metadata store
 

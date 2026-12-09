@@ -333,6 +333,24 @@ def check_activity_browser_pane(page):
     sidebar.get_by_role("button", name="Hub", exact=True).click()
 
 
+def assert_flow_columns_align(inputs, outputs, columns=None):
+    def column_bounds(region):
+        return region.locator("thead th:visible").evaluate_all("""cells => Object.fromEntries(cells.map(cell => {
+            const {left, width} = cell.getBoundingClientRect();
+            return [cell.dataset.flowColumn || cell.textContent, [left, width]];
+        }))""")
+
+    input_bounds = column_bounds(inputs)
+    output_bounds = column_bounds(outputs)
+    if columns is None:
+        assert input_bounds.keys() == output_bounds.keys()
+        columns = input_bounds
+    for column in columns:
+        assert all(abs(a - b) <= 1 for a, b in zip(input_bounds[column], output_bounds[column])), (
+            column, input_bounds[column], output_bounds[column]
+        )
+
+
 def check_compact_activity_details(page):
     page.set_viewport_size({"width": 1400, "height": 890})
     sidebar = page.get_by_role("navigation", name="Workspaces", exact=True)
@@ -372,6 +390,12 @@ def check_compact_activity_details(page):
     inputs = main.get_by_role("region", name="Inputs", exact=True)
     for region in (outputs, inputs):
         expect(region.get_by_role("row").nth(1)).to_be_in_viewport()
+    expect(inputs.locator('th[data-flow-column="provider"]')).to_be_visible()
+    assert_flow_columns_align(inputs, outputs)
+    page.set_viewport_size({"width": 1050, "height": 760})
+    expect(inputs.locator('th[data-flow-column="provider"]')).to_be_hidden()
+    assert_flow_columns_align(inputs, outputs)
+    page.set_viewport_size({"width": 1400, "height": 890})
     output_top = outputs.evaluate("(table) => table.querySelector('.flow-table').scrollTop")
     inputs.locator(".flow-table").evaluate("(table) => table.scrollTop = table.scrollHeight")
     assert outputs.evaluate("(table) => table.querySelector('.flow-table').scrollTop") == output_top
@@ -2473,6 +2497,7 @@ def check_flow_column_preferences(target, origin, token, activity, product_id):
         expect(region.locator(f'th[data-flow-column="{hidden}"]')).to_be_hidden()
         expect(region.locator('thead th[data-flow-column]:visible').nth(0)).to_have_text("Amount")
         expect(region.locator('thead th[data-flow-column]:visible').nth(1)).to_have_text("Unit")
+    assert_flow_columns_align(inputs, outputs, ("amount", "unit"))
     target.get_by_text("Flow columns", exact=True).click()
 
     product_output = next(flow for flow in activity["flows"] if flow["providerId"] == product_id

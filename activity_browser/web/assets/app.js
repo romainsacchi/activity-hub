@@ -8678,6 +8678,12 @@ function flowColumnChooser(tables, columns, offset) {
       grid.toggleAttribute('data-show-flow-provider', visible.has('provider'));
       grid.toggleAttribute('data-show-flow-location', visible.has('location'));
       for (const row of grid.rows) table.applyColumns(row);
+      const widths = offset ? ['var(--flow-select-width)'] : [];
+      for (const [name] of columns) {
+        if (!name) widths.push('var(--flow-actions-width)');
+        else if (visible.has(name)) widths.push(`var(--flow-${name}-width, var(--flow-metadata-width))`);
+      }
+      grid.style.setProperty('--flow-table-min-width', `calc(${widths.join(' + ')})`);
     };
     applyVisibility();
     for (const [name, { label }] of groups) {

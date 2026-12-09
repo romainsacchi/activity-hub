@@ -685,8 +685,20 @@ tr[data-flow-draft] .flow-row-actions { display: none; }
 .table-batch-actions { border: 1px solid var(--edge); border-radius: 5px; }
 .panel > .table-batch-actions { margin: 0 10px 6px; }
 .activity-heading-actions .flow-selection-actions { border: 1px solid var(--edge); border-radius: 5px; }
-.flow-table { max-height: min(70vh, 56rem); font-size: .92rem; }
-.flow-tables { container-type: inline-size; }
+.flow-table { max-height: min(70vh, 56rem); font-size: .92rem; scrollbar-gutter: stable; }
+.flow-table table { min-width: var(--flow-table-min-width, 100%); table-layout: fixed; }
+.flow-tables {
+  container-type: inline-size;
+  --flow-select-width: 3.7rem;
+  --flow-amount-width: 7.5rem;
+  --flow-unit-width: 7.75rem;
+  --flow-product-width: 10rem;
+  --flow-provider-width: 10rem;
+  --flow-location-width: 6.5rem;
+  --flow-type-width: 8.1rem;
+  --flow-actions-width: 9rem;
+  --flow-metadata-width: 12rem;
+}
 .flow-column-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
@@ -806,19 +818,25 @@ tr[data-flow-draft] .flow-row-actions { display: none; }
 .flow-table tr:is(:hover, :focus-within, :has(> td:first-child > input[type="checkbox"]:checked)) > td:last-child {
   background: var(--active);
 }
-.flow-table td[data-flow-column="product"] { min-width: 8rem; }
-.flow-table td[data-flow-column="provider"] { min-width: 8rem; overflow-wrap: anywhere; }
-.flow-table th:is(:not([data-flow-column], :last-child), [data-flow-column="amount"], [data-flow-column="unit"]) { width: 1%; }
+.flow-table th:not([data-flow-column], :last-child) { width: var(--flow-select-width); }
+.flow-table th[data-flow-column] { width: var(--flow-metadata-width); }
+.flow-table th[data-flow-column="amount"] { width: var(--flow-amount-width); }
+.flow-table th[data-flow-column="unit"] { width: var(--flow-unit-width); }
+.flow-table th[data-flow-column="location"] { width: var(--flow-location-width); }
+.flow-table th[data-flow-column="type"] { width: var(--flow-type-width); }
+.flow-table th:is([data-flow-column="product"], [data-flow-column="provider"]) { width: auto; }
+.flow-table th:last-child { width: var(--flow-actions-width); }
+.flow-table th[data-flow-column] > button { white-space: normal; overflow-wrap: anywhere; }
 .flow-table :is(th, td)[data-flow-column="amount"] { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .flow-table .flow-editor { justify-content: flex-end; }
-.flow-table td:is([data-flow-column="type"], [data-flow-column="unit"]) { white-space: nowrap; }
 .activity-data-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-editor input { padding-block: 2px; }
 .frame-close { width: 26px; height: 26px; padding: 0; font-size: 1.2rem; line-height: 1; }
 .exchange-editor { margin: 5px; background: var(--recessed); }
 .exchange-editor .panel-title { padding-block: 5px; }
 
-@container (max-width: 44rem) {
+@container (max-width: 57rem) {
+  .flow-table table[data-inline-flow-identity] { --flow-provider-width: 0px; --flow-location-width: 0px; }
   .flow-table table[data-inline-flow-identity] :is(th, td):is([data-flow-column="provider"], [data-flow-column="location"]) { display: none; }
   .flow-table table[data-inline-flow-identity] .flow-provider-details {
     font-size: .86em;
@@ -842,21 +860,36 @@ tr[data-flow-draft] .flow-row-actions { display: none; }
   .flow-table table[data-inline-flow-identity] th[data-flow-column="product"] > button:first-child { display: block; }
 }
 
-@container (max-width: 52rem) {
+@container (max-width: 66rem) {
+  .flow-table {
+    --flow-select-width: 3.25rem;
+    --flow-amount-width: 6.25rem;
+    --flow-unit-width: 7rem;
+    --flow-product-width: 8rem;
+    --flow-provider-width: 8rem;
+    --flow-location-width: 5.5rem;
+    --flow-type-width: 7.5rem;
+    --flow-actions-width: 8.2rem;
+  }
   .flow-direction, .flow-tables-adjustable .flow-table-divider { margin-inline: 10px; }
   .flow-table :is(th, td) { padding-inline: 6px; }
-  .flow-table td[data-flow-column="product"] { min-width: 7rem; }
-  .flow-table td[data-flow-column="provider"] { min-width: 6.5rem; }
   .flow-provider-source { gap: 4px; }
   .flow-provider-label .activity-icon { width: 12px; height: 12px; }
   .flow-table .flow-editor { gap: 5px; }
   .flow-table .flow-editor input { width: 5rem; }
 }
 
-@container (max-width: 34rem) {
+@container (max-width: 44rem) {
+  .flow-table {
+    --flow-select-width: 2.85rem;
+    --flow-amount-width: 4.8rem;
+    --flow-unit-width: 6.4rem;
+    --flow-product-width: 6.5rem;
+    --flow-type-width: 6.7rem;
+    --flow-actions-width: 7.2rem;
+  }
   .flow-direction, .flow-tables-adjustable .flow-table-divider { margin-inline: 7px; }
   .flow-table :is(th, td) { padding-inline: 2px; }
-  .flow-table td[data-flow-column="product"] { min-width: 5.5rem; }
   .flow-table .flow-editor input { width: 4.25rem; }
   .flow-row-tools { min-width: 6.5rem; }
   .flow-row-tools button { padding-inline: 4px; }
