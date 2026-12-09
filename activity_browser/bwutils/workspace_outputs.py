@@ -3,8 +3,8 @@
 from dataclasses import asdict, dataclass, replace
 from hashlib import file_digest
 import json
-from pathlib import Path
-from uuid import uuid4
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from uuid import UUID, uuid4
 
 
 def file_identity(path):
@@ -24,6 +24,7 @@ class ProjectOutput:
     artifact: str = ""
     digest: str = ""
     database: str = ""
+    external_artifact: bool = False
 
     @property
     def missing(self):
@@ -39,17 +40,59 @@ def _write_record(project, output):
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{output.record_id}.json"
     temporary = target.with_suffix(".tmp")
-    temporary.write_text(json.dumps(asdict(output), indent=2, allow_nan=False), encoding="utf-8")
+    artifact = ""
+    external = False
+    if output.artifact:
+        absolute = Path(output.artifact).absolute()
+        root = Path(project).resolve()
+        resolved = absolute.resolve()
+        external = not resolved.is_relative_to(root)
+        artifact = str(absolute) if external else resolved.relative_to(root).as_posix()
+    output = replace(output, external_artifact=external)
+    record = asdict(output)
+    record["artifact"] = artifact
+    if not external:
+        del record["external_artifact"]
+    temporary.write_text(json.dumps(record, indent=2, allow_nan=False), encoding="utf-8")
     temporary.replace(target)
     return output
 
 
+def _open_artifact(project, output):
+    if not output.artifact or output.external_artifact:
+        return output
+    artifact = Path(output.artifact)
+    windows = PureWindowsPath(output.artifact)
+    posix = PurePosixPath(output.artifact)
+    if windows.is_absolute() or posix.is_absolute():
+        original = windows if windows.is_absolute() else posix
+        # Earlier releases wrote these two managed layouts as absolute paths.
+        # Reopen the copy in this Project even while the original still exists.
+        tail = original.parts[-4:]
+        if tail[:3] == ("activity_browser", "workspace_outputs", "results") and tail[-1] == f"{output.record_id}.json":
+            artifact = Path(*tail)
+        elif len(tail) == 4 and tail[:2] == ("activity_browser", "workspace_artifacts") and len(tail[2]) == 32:
+            try:
+                UUID(hex=tail[2])
+            except ValueError:
+                return output
+            artifact = Path(*tail)
+        else:
+            return output
+    path = (project / artifact).resolve()
+    if not path.is_relative_to(project):
+        raise ValueError("A Project output path points outside its Project.")
+    return replace(output, artifact=str(path))
+
+
 def open_records(project):
+    project = Path(project).resolve()
     result = []
     for record in sorted(_folder(project).glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True):
         try:
-            result.append(ProjectOutput(**json.loads(record.read_text(encoding="utf-8"))))
-        except (OSError, ValueError, TypeError):
+            output = ProjectOutput(**json.loads(record.read_text(encoding="utf-8")))
+            result.append(_open_artifact(project, output))
+        except (OSError, RuntimeError, ValueError, TypeError):
             continue
     return result
 

@@ -86,20 +86,7 @@ Icons for meta-process operations:
 
 ## Icon Loading
 
-Icons are loaded via `activity_browser/ui/icons.py`:
-
-```python
-from activity_browser.ui.icons import get_icon
-
-# Load icon by name
-icon = get_icon("save")
-
-# Use in action
-action = QAction(get_icon("open"), "Open", parent)
-
-# Use in button
-button = QPushButton(get_icon("delete"), "Delete")
-```
+The launchers and installers use the application icons from this directory. Browser interface assets live in [web/assets](../../web/assets/).
 
 ## Icon Themes
 

@@ -43,7 +43,7 @@ cp "${ROOT}/packaging/linux/activity-browser.desktop" \
 cp "${ROOT}/packaging/linux/activity-browser.desktop" \
   "${APPDIR}/activity-browser.desktop"
 
-ICON_SRC="${ROOT}/activity_browser/static/icons/main/activitybrowser.png"
+ICON_SRC="${ROOT}/activity_browser/static/icons/main/activityhub-slate-vermilion.png"
 cp "$ICON_SRC" "${APPDIR}/usr/share/icons/hicolor/256x256/apps/activity-browser.png"
 cp "$ICON_SRC" "${APPDIR}/activity-browser.png"
 

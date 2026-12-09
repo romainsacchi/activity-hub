@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from activity_browser.bwutils.graph_traversal.engine import coverage_of_uids
+from activity_browser.bwutils.graph_traversal.engine import coverage_of_uids, traversal_settings
 from activity_browser.bwutils.graph_traversal.sankey import (
     apply_graph_display_click,
     graph_display_set,
@@ -35,6 +35,23 @@ def test_sankey_traversal_max_depth_tier_includes_cycle_hop():
     assert sankey_traversal_max_depth(None, 1) == 3
     assert sankey_traversal_max_depth("path", 1.0) is None
     assert sankey_traversal_max_depth("cumulative", 50) is None
+
+
+def test_traversal_scores_accept_a_scalar_pardiso_solution(monkeypatch):
+    from types import SimpleNamespace
+
+    import bw2calc
+    import numpy as np
+    from bw_graph_tools.graph_traversal import utils
+    from scipy.sparse import csr_matrix
+
+    monkeypatch.setattr(bw2calc, "PYPARDISO", True)
+    monkeypatch.setattr(utils, "PYPARDISO", True)
+    monkeypatch.setattr(bw2calc, "spsolve", lambda matrix, demand: np.array(0.5))
+    lca = SimpleNamespace(technosphere_matrix=csr_matrix([[2.0]]))
+    solver = traversal_settings(lca, cutoff=0.001).caching_solver
+    solver.set_score_row(csr_matrix([[4.0]]))
+    assert solver.scores([0], [3.0]) == [6.0]
 
 
 def test_keep_best_visit_per_activity_drops_unrolled_cycle():

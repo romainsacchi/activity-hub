@@ -245,18 +245,6 @@ def get_writable_databases() -> list[str]:
     return sorted(names)
 
 
-def count_database_records(name: str) -> int:
-    """To account for possible brightway database types that do not implement
-    the __len__ method.
-    """
-    from activity_browser.app import metadata
-    try:
-        return len(metadata.dataframe.loc[name])
-    except KeyError:
-        return 0
-
-
-
 # Activity
 AB_names_to_bw_keys = {
     "Amount": "amount",
@@ -462,28 +450,30 @@ def parameters_in_scope(
             else:
                 database = ActivityParameter.get_or_none(group=group).database
 
-        data = OrderedDict()
-
-        for name, param in ProjectParameter.load().items():
-            data[name] = Parameter(name, "project", param["amount"], param, "project")
-
-        for name, param in DatabaseParameter.load(database).items():
-            if name in data:
-                del data[name]
-            data[name] = Parameter(name, database, param["amount"], param, "database")
-
-        group_deps = Group.get_or_none(name=group).order + [group] if group else []
-
-        for dep in group_deps:
-            for name, param in ActivityParameter.load(dep).items():
-                if name in data:
-                    del data[name]
-                data[name] = Parameter(name, dep, param.get("amount"), param, "activity")
-
-        return data
+        return parameter_scope(database, group)
     except OperationalError:
         logger.debug("Parameter scope unavailable (database locked)")
         return {}
+
+
+def parameter_scope(database=None, group=None) -> dict[str, Parameter]:
+    """Return parameters in evaluation order, with nearer scopes shadowing earlier names."""
+    data = OrderedDict()
+    for name, param in ProjectParameter.load().items():
+        data[name] = Parameter(name, "project", param["amount"], param, "project")
+
+    for name, param in DatabaseParameter.load(database).items():
+        data.pop(name, None)
+        data[name] = Parameter(name, database, param["amount"], param, "database")
+
+    if group:
+        record = Group.get_or_none(name=group)
+        dependencies = (record.order or []) if record else []
+        for dependency in [*dependencies, group]:
+            for name, param in ActivityParameter.load(dependency).items():
+                data.pop(name, None)
+                data[name] = Parameter(name, dependency, param.get("amount"), param, "activity")
+    return data
 
 
 def node_group(node: tuple | int | bd.Node) -> str | None:
@@ -551,26 +541,23 @@ def identify_activity_type(activity):
         return "production"
 
 
-def generate_copy_code(key: tuple) -> str:
-    """Generate a new code to use when copying an activity"""
-    from activity_browser.app import metadata
-    
-    db, code = key
-    meta = metadata.get_database_metadata(db)
-    if "_copy" in code:
-        code = code.split("_copy")[0]
+def generate_copy_code(key: tuple[str, str]) -> str:
+    """Number copies using Activities visible in the current transaction."""
+    from bw2data.backends import ActivityDataset
+
+    database, code = key
+    base, marker, suffix = code.rpartition("_copy")
+    if marker and suffix.isdecimal():
+        code = base
+    prefix = f"{code}_copy"
     copies = (
-        meta["key"]
-        .apply(lambda x: x[1] if code in x[1] and "_copy" in x[1] else None)
-        .dropna()
-        .to_list()
-        if not meta.empty
-        else []
+        ActivityDataset.select(ActivityDataset.code)
+        .where(ActivityDataset.database == database, ActivityDataset.code.startswith(prefix))
+        .tuples()
     )
-    if not copies:
-        return f"{code}_copy1"
-    n = max((int(c.split("_copy")[1]) for c in copies))
-    return f"{code}_copy{n + 1}"
+    suffixes = (existing.removeprefix(prefix) for (existing,) in copies)
+    largest = max((int(number) for number in suffixes if number.isdecimal()), default=0)
+    return f"{prefix}{largest + 1}"
 
 
 # EXCHANGES
@@ -671,36 +658,23 @@ def get_LCIA_method_name_dict(keys: list) -> dict:
 
 
 # Common tasks
-def savefilepath(
-    default_file_name: str = "AB_file", file_filter: str = "All Files (*.*)"
-):
-    """A central function to get a safe file path."""
-    from qtpy import QtWidgets
+def project_template_directory():
+    from pathlib import Path
 
-    from activity_browser.bwutils import filesystem
-
-    safe_name = bd.utils.safe_filename(default_file_name, add_hash=False)
-    filepath, _ = QtWidgets.QFileDialog.getSaveFileName(
-        parent=None,
-        caption="Choose location for saving",
-        dir=os.path.join(filesystem.get_project_path(), safe_name),
-        filter=file_filter,
-    )
-    return filepath
-
-
-def get_templates() -> dict:
-    import platformdirs, os
+    import platformdirs
 
     base_dir = platformdirs.user_data_dir(appname="ActivityBrowser", appauthor="ActivityBrowser")
-    template_dir = os.path.join(base_dir, "templates")
-    os.makedirs(template_dir, exist_ok=True)
+    template_dir = Path(base_dir) / "templates"
+    template_dir.mkdir(parents=True, exist_ok=True)
+    return template_dir
 
+def get_templates() -> dict:
+    template_dir = project_template_directory()
     collection = {}
 
     for file in os.listdir(template_dir):
         if file.endswith(".tar.gz"):
-            collection[file[:-7]] = os.path.join(template_dir, file)
+            collection[file[:-7]] = str(template_dir / file)
 
     return collection
 
@@ -725,6 +699,8 @@ def fetch_remote_projects() -> dict:
 
 def nodes_to_excel(nodes: list[tuple | int | bd.Node]) -> str:
     """Convert a list of nodes to an HTML table suitable for Excel."""
+    from html import escape
+
     from .exporters import ABCSVFormatter
     nodes = [refresh_node(n) for n in nodes]
     databases = set(n["database"] for n in nodes)
@@ -738,10 +714,10 @@ def nodes_to_excel(nodes: list[tuple | int | bd.Node]) -> str:
     for row in data:
         if isinstance(row, list):
             # Bold formatting for lists with nowrap
-            cells = "".join(f'<td style="white-space: nowrap;"><b>{str(i)}</b></td>' for i in row)
+            cells = "".join(f'<td style="white-space: nowrap;"><b>{escape(str(i))}</b></td>' for i in row)
         else:
             # Regular formatting for tuples with nowrap
-            cells = "".join(f'<td style="white-space: nowrap;">{str(i)}</td>' for i in row)
+            cells = "".join(f'<td style="white-space: nowrap;">{escape(str(i))}</td>' for i in row)
         html_rows.append(f"<tr>{cells}</tr>")
 
     return f"<table>{''.join(html_rows)}</table>"

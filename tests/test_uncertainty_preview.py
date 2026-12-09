@@ -7,7 +7,7 @@ from activity_browser.bwutils.uncertainty import (
     uncertainty_reference_value,
     uncertainty_statistics_scalar,
 )
-from activity_browser.ui.dialogs.uncertainty_pdf_preview import preview_density
+from activity_browser.bwutils.uncertainty_preview import preview_density
 
 
 def _lognormal_array(loc=0.0, scale=0.5, negative=False):

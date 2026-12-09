@@ -15,27 +15,45 @@ parent: Panes
 ### Quick Search
 A search bar at the top of the pane allows you to quickly filter and find specific database products by typing keywords. You can also build complex queries by using an equal sign (`=`) before a Pandas query syntax.
 
+Use **Search Project** in the shared toolbar to search across databases. With **Fuzzy search** enabled in Settings, Activity Hub looks for close spellings when there is no literal match.
+
+When **Fuzzy search** is enabled, the database search also suggests words from that database as you type. Click a suggestion to search with it, or use the arrow keys and press Enter. Press Escape to dismiss the suggestions.
+
 ### Products View
-The Products view displays a list of all the products in the currently selected database, along with some key attributes like: type, unit, and location. If the database is based on the [Functional SQLite backend](../../advanced-topics/multifunctional-databases), only products are shown, grouped by their processors.
+The Products view shows the Activities in the selected database. The table displays elementary-flow categories and product properties when the matching rows contain them. A product property column shows the amount and unit. Select its heading to sort by amount. Activity cards show elementary-flow categories.
+
+Open **Activity table options** to filter by one or more columns or choose which columns to show. Use **Group by** to group the full matching inventory by a heading such as unit, category, or product property. Filters and grouping apply across pages. Activities you select stay selected when column filters or a collapsed group hide them.
+
+To filter by a property amount, use an expression such as `=property_mass >= 5`. For a property name with spaces, use backticks around the full field name, as in ``=`property_Economic value` >= 5``.
+
+If the database is based on the [Functional SQLite backend](../../advanced-topics/multifunctional-databases), the default view shows products and wastes grouped by their processors.
+
+Use the checkboxes to select rows, or choose **Select this page**. You can also press Ctrl+A or Command+A while focused on the table to select the page. The selection stays in place as you sort or move between pages. Running a new search clears it.
 
 ## Actions
 ### Open Process
-Open a process in the Process Page by double-clicking the entry, or by right-clicking and selecting "Open process". This will open the Process Details Page, where you can view and edit the process details.
+Select an Activity name to open its details. To open several selected rows together, choose **Open selected Activities**. For Functional SQLite products and wastes, this opens the producing process once, even when several selected rows share it.
 
 ### New Process
 Right-click in the Products view and select "New process" to create a new process in the currently selected database. You will be prompted to enter a name, product name, unit, and location for the new process, after which it will be created and opened in the Process Details Page.
 
 ### Duplicate Process
-Right-click a process and click the "Duplicate process" button to create a copy of the selected process. After duplicating the process and its products, it will be opened in the Process Details Page.
+Select one or more rows from the same database and choose **Copy processes to database**. Review the processes, choose a writable destination, and select **Copy processes**. Choose the source database as the destination to duplicate in place. Selecting several products or wastes from one process copies their producing process once. The copied Activities open when the copy finishes.
 
-### Delete Process
-Right-click a process and click the "Delete process" button to remove it **and its products** from your project. You will be prompted to confirm the deletion. This action cannot be undone.
+You can also drag a selected process or product name onto **Databases** to open the destination chooser. To use the clipboard, choose **Copy selected inventory**, open a writable database in the same Project, click the Activities panel, and press Ctrl+V or Command+V. The receiving database is selected in the review.
 
-### Delete Product
-Right-click a product and click the "Delete product" button to remove it from your project. You will be prompted to confirm the deletion. This action cannot be undone. This will not delete the process, only the selected product.
+### Delete selected Activities
+Select rows and choose **Delete selected Activities**, or press Delete while the inventory table has focus. Review the Activities and affected exchanges, impact categories, and calculation setups before confirming. Deletion is permanent.
+
+If you select a product or waste, **Delete selected Activities** removes that output and keeps its producing process. Choose **Delete producing processes** to remove those processes and all their outputs. Selecting a process row also removes its products and wastes.
+
+For elementary flows, the review shows exchanges and characterization factors that reference the selected flows. Confirming removes those references from the Project.
 
 ### Create Setup
-Right-click a product and click the "Create setup" button to create a new calculation setup with the selected product as the functional unit. You will be prompted to enter a name for the new calculation setup, after which it will be created and opened in the Calculation Setup Page.
+Select products or wastes and choose **New setup from selection**. Enter a setup name. Each selected reference flow gets its own row. Activity Hub uses the stored production amount when there is a single production exchange.
 
 ### SDF to Clipboard
-Right-click a product and click the "SDF to clipboard" button to copy the product's SDF (Scenario Difference File) representation to your clipboard. This is useful for manually creating SDF's for [scenario calculations](../../advanced-topics/scenario-calculations.md).
+Choose **Copy selected for scenario file** to copy the selected exchanges as tab-separated data for a [Scenario Difference File](../../advanced-topics/scenario-calculations.md).
+
+### Copy inventory to a spreadsheet
+Choose **Copy selected inventory** to copy Activity metadata and exchanges in spreadsheet format. Select rows from one database at a time. With the selection focused, Ctrl+C or Command+C also copies the inventory.

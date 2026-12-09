@@ -331,29 +331,16 @@ def test_join_df_with_metadata_reference_flow_columns(product_activity, monkeypa
         index=pd.MultiIndex.from_tuples([key], names=["database", "code"]),
     )
 
-    class _FakeMetadata:
-        @property
-        def keys(self):
-            return {key}
-
-        def get_metadata(self, keys, columns=None):
-            frame = meta_df.loc[keys]
-            if columns is not None:
-                return frame[list(columns)]
-            return frame
-
-    monkeypatch.setattr("activity_browser.bwutils.multilca.metadata", _FakeMetadata())
-
     mlca = type("MLCA", (), {"fu_labels": {}, "method_labels": {}, "methods": []})()
     df = pd.DataFrame({"impact": [1.0]}, index=[key])
-    joined = Contributions.join_df_with_metadata(df, x_fields=None, mlca=mlca)
+    joined = Contributions.join_df_with_metadata(df, x_fields=None, mlca=mlca, metadata=meta_df)
 
     label = "product 0 | main process 0 | GLO | LCIA_overview_test"
     assert joined.loc[label, "product"] == "product 0"
     assert joined.loc[label, "name"] == "main process 0"
 
 
-def test_join_df_with_metadata_ef_fields(monkeypatch):
+def test_join_df_with_metadata_ef_fields():
     from activity_browser.bwutils.multilca import Contributions
 
     key = ("biosphere3", "co2")
@@ -367,22 +354,9 @@ def test_join_df_with_metadata_ef_fields(monkeypatch):
         index=pd.MultiIndex.from_tuples([key], names=["database", "code"]),
     )
 
-    class _FakeMetadata:
-        @property
-        def keys(self):
-            return {key}
-
-        def get_metadata(self, keys, columns=None):
-            frame = meta_df.loc[keys]
-            if columns is not None:
-                return frame[list(columns)]
-            return frame
-
-    monkeypatch.setattr("activity_browser.bwutils.multilca.metadata", _FakeMetadata())
-
     mlca = type("MLCA", (), {"fu_labels": {}, "method_labels": {}, "methods": []})()
     df = pd.DataFrame({"0": [1.0]}, index=[key])
-    joined = Contributions.join_df_with_metadata(df, x_fields=fields, mlca=mlca)
+    joined = Contributions.join_df_with_metadata(df, x_fields=fields, mlca=mlca, metadata=meta_df)
     assert joined.index[0] == "Carbon dioxide, fossil | air | biosphere3"
     joined.reset_index(drop=False)  # must not raise "database already exists"
 

@@ -38,3 +38,11 @@ def test_move_rows():
     flags = [True, True, True, True]
     move_rows(items, flags, [1, 2], 0)
     assert items == ["b", "c", "a", "d"]
+
+
+def test_move_nonadjacent_rows_to_original_end():
+    items = ["a", "b", "c", "d"]
+    flags = [False, True, True, False]
+    move_rows(items, flags, [2, 0, 2], len(items))
+    assert items == ["b", "d", "a", "c"]
+    assert flags == [True, False, False, True]

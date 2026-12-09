@@ -5,7 +5,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from activity_browser.ui.widgets.plot import ABPlot
 from activity_browser.bwutils.lcia_overview import (
     LCIACompareMode,
     available_compare_modes,
@@ -150,18 +149,6 @@ def test_build_flows_x_methods_flip_is_transpose_of_column_normalization(stub_me
     assert flipped.series_labels == ["m0", "m1"]
 
 
-@pytest.mark.parametrize(
-    "n,expected",
-    [
-        (0, (0, 0)),
-        (1, (1, 1)),
-        (10, (3, 4)),
-    ],
-)
-def test_near_square_subplot_grid(n, expected):
-    assert ABPlot.near_square_subplot_grid(n) == expected
-
-
 def test_build_flows_x_scenarios_x_methods_panels(stub_method_units):
     scores = np.array(
         [
@@ -248,29 +235,6 @@ def test_lcia_3x3_all_negative_column_normalization(lcia_overview_project):
     assert np.all(col < 0)
     normalized = normalize_column(col, relative=True)
     assert np.isclose(normalized.min(), -100.0)
-
-
-def test_lcia_overview_plot_smoke(mlca_lcia_3x3):
-    import matplotlib
-
-    matplotlib.use("Agg")
-    from qtpy import QtWidgets
-
-    from activity_browser.app.pages.lca_results.plots import LCIAResultsOverviewPlot
-    from activity_browser.bwutils.multilca import ca
-
-    if QtWidgets.QApplication.instance() is None:
-        QtWidgets.QApplication([])
-
-    data = build_lcia_overview(
-        mlca_lcia_3x3,
-        ca,
-        compare=LCIACompareMode.FLOWS_X_METHODS,
-        relative=True,
-    )
-    plot = LCIAResultsOverviewPlot()
-    plot.plot(data)
-    assert len(plot.ax.patches) > 0
 
 
 def test_lcia_scores_table_reference_flow_columns(mlca_lcia_3x3):

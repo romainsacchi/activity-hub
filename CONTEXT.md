@@ -8,11 +8,15 @@ Architecture decisions live in `adr/`. Agent workflow and doc layout: `.agents/R
 
 ### Project
 
-A Brightway2 workspace containing databases, methods, calculation setups, and parameters. Switching projects changes the active data context for the whole app (`app.signals.project`).
+A Brightway2 data context containing databases, methods, calculation setups, and parameters. The active **Project** is shared across Activity Hub.
+
+### Workspace
+
+An area of Activity Hub with its own interface for a tool, such as Activity Browser, Premise, or TRAILS. Workspaces share the active **Project**.
 
 ### Workspace handoff
 
-An explicit transfer of selected inputs or a **Project output** between tool workspaces in a **Project**. It identifies the source and the values the receiving workspace uses.
+An explicit transfer of selected inputs or a **Project output** between **Workspaces** in a **Project**. It identifies the source and the values the receiving workspace uses.
 
 ### Project output
 
@@ -72,6 +76,10 @@ The quantified output (or input in case of a waste treatment system) of the prod
 
 A named set of reference flow(s) and impact categories used to run LCA / multi-LCA / Monte Carlo. Managed under calculation-setup UI and `app` actions. It can also additionaly include scenarios as a third element in the "Scenario" LCA mode. The CS page always opens in **Standard** mode; switching to **Scenario** mode may reload persisted scenario files (with a loading indication). Scenario file paths, combine mode, and the included scenario-combinations set may be stored on the CS.
 
+### Result case
+
+One **Reference flow**, **Impact category**, and, for **Scenario LCA**, scenario in a completed calculation run. The same combination can belong to multiple runs, each with its own result case.
+
 ### LCIA method / impact category
 
 A Life Cycle Impact Assessment method (characterization factors for elementary flows). In Brightway, methods are keyed tuples; AB exposes them in impact-category UI.
@@ -124,7 +132,7 @@ Stochastic sampling of uncertain inputs to produce distributions of LCA results.
 
 ### GSA (Global Sensitivity Analysis)
 
-Analysis of how uncertain inputs drive output variance (e.g. SALib-based), based on Monte Carlo snapshots. In Scenario LCA it uses the last Monte Carlo run’s scenario (not a separate scenario selector). Figure chrome: header shows the last GSA run’s reference flow and impact category; footer shows cutoffs and that Monte Carlo scenario.
+Analysis of how uncertain inputs affect the distribution of a **Result case** using a **Monte Carlo** simulation. The analysis inherits the scenario used by its source simulation.
 _Avoid_: giving GSA its own independent scenario dropdown
 
 ### Scenario LCA
@@ -157,7 +165,7 @@ Command-style operation under `activity_browser/app/actions/` (menus, toolbars, 
 
 ### Page / Pane
 
-**Page:** main content view (`activity_browser/app/pages/`, based on `ui` abstracts). **Pane:** dockable side panel (`activity_browser/app/panes/`).
+A **Page** is a main view in a **Workspace**, such as Activity Details or LCA Results. A **Pane** is a resizable area beside the active page, such as the Activity Browser pane for Databases, Impact categories, and Calculation setups.
 
 ### Plugin
 
@@ -182,6 +190,10 @@ _Avoid_: portable (alone); executable (alone); PyInstaller build (when meaning t
 
 A hierarchical, acyclic breakdown of LCA impact by upstream supplier, produced by priority-first graph traversal (`SameNodeEachVisitGraphTraversal`). Each node carries a **cumulative impact** (its own direct emissions plus all upstream) and a **direct impact** (its own biosphere flows only). The root is the reference flow; children are direct technosphere suppliers, recursed up the supply chain. Shown in AB as a table (`QTreeView`) plus plots on the **Tree** tab of the LCA Results page. Nodes are calculated lazily on expand; the **adjust policy** controls how far the Adjust control walks the tree.
 _Avoid_: supply-chain tree, upstream tree (use contribution tree in AB UI; "upstream tree" is the OpenLCA term for the same concept); calling the Tree-tab node-link plot “Sankey”
+
+### Contribution tree visit
+
+One occurrence of a process on a path in the **Contribution tree**. Two visits to the same process can have different **Direct impact** and **Cumulative impact** for their respective paths.
 
 ### Tier (contribution-tree depth)
 

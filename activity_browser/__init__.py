@@ -1,16 +1,7 @@
+"""Activity Hub local web launcher."""
+
 import os
 import sys
-
-_workspace_worker = os.environ.get("ACTIVITY_HUB_WORKER") == "1"
-
-if not _workspace_worker:
-    # Upstream process-start workarounds (must run before qtpy / PySide6).
-    from . import patches as _patches  # noqa: F401
-
-    try:
-        import PySide6  # noqa: F401
-    except ImportError:
-        import qtpy  # noqa: F401
 
 
 def setup_logging():
@@ -46,20 +37,22 @@ def setup_logging():
 
 
 def run_activity_browser():
-    # Windows frozen builds (PyInstaller): Pool/Process workers re-enter the
-    # app entry. Divert them before the GUI starts even if the wrapper script
-    # forgot freeze_support (see run-activity-browser.py).
+    """Start Activity Hub or dispatch a frozen background worker."""
     import multiprocessing
 
     multiprocessing.freeze_support()
-    if sys.argv[1:2] == ["--workspace-worker"]:
-        from activity_browser.bwutils.workspace_engine import main
+    args = sys.argv[1:]
+    if args[:1] == ["--web-worker"]:
+        from .web.worker import main
 
-        return main(*sys.argv[2:])
-    from . import __main__ as ab_main
+        return main(*args[1:])
+    if args[:1] == ["--workspace-worker"]:
+        from .bwutils.workspace_engine import main
 
-    ab_main.run_activity_browser()
+        return main(*args[1:])
+    if args[:1] == ["--web"]:
+        args = args[1:]
 
+    from .web.launch import main
 
-if not _workspace_worker:
-    setup_logging()
+    return main(args)

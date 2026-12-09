@@ -1,29 +1,40 @@
 # -*- coding: utf-8 -*-
+from __future__ import annotations
+
 from typing import List, Optional, Union
 from loguru import logger
 
 import numpy as np
 import pandas as pd
 from pandas.api.types import is_numeric_dtype
-from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QApplication, QPushButton
+import bw2data as bd
 
-from activity_browser.mod import bw2data as bd
-
-from ..errors import (CriticalScenarioExtensionError, ImportCanceledError,
+from ..errors import (CriticalScenarioExtensionError,
                       ScenarioExchangeDataNonNumericError,
                       ScenarioExchangeDataNotFoundError,
-                      ScenarioExchangeNotFoundError,
-                      UnalignableScenarioColumnsWarning)
+                      ScenarioExchangeNotFoundError)
 from .activities import fill_df_keys_with_fields, get_activities_from_keys
 from .dataframe import scenario_columns, ensure_string_scenario_names
-from .file_dialogs import ABPopup
 from .utils import SUPERSTRUCTURE, SCENARIO_NAME_JOIN, _time_it_, guess_flow_type
 
 
 
 EXCHANGE_KEYS = pd.Index(["from key", "to key"])
 INDEX_KEYS = pd.Index(["from key", "to key", "flow type"])
+
+
+def combine_scenario_frames(frames, mode):
+    """Return the combined amounts, source scenario axes, and selectable names."""
+    from .inclusion import full_universe
+
+    axes = [scenario_columns(frame).tolist() for frame in frames]
+    universe = full_universe(axes, mode)
+    if not frames:
+        return pd.DataFrame(), axes, universe
+    if not universe:
+        raise ValueError("Extending scenarios requires at least one scenario name shared by all files.")
+    manager = SuperstructureManager(frames[0], *frames[1:])
+    return manager.combined_data(mode, skip_checks=True)[universe], axes, universe
 
 
 class SuperstructureManager(object):
@@ -89,7 +100,7 @@ class SuperstructureManager(object):
             ]
         elif kind == "addition":
             # Find the intersection subset of scenarios.
-            cols = self._combine_columns_intersect()
+            cols = self._shared_scenarios()
             df = SuperstructureManager.addition_combine_frames(
                 self.frames, combo_idx, cols, skip_checks
             )
@@ -112,48 +123,20 @@ class SuperstructureManager(object):
         cols = [scenario_columns(df).to_list() for df in self.frames]
         return pd.MultiIndex.from_product(cols)
 
-    def _combine_columns_intersect(self) -> pd.Index:
-        iterable = iter(self.frames)
-        cols = scenario_columns(next(iterable))
-        absent = set()
-        for df in iterable:
-            absent.update(cols.symmetric_difference(scenario_columns(df)))
-            cols = cols.intersection(scenario_columns(df))
-            for name in absent:
-                logger.warning(
-                    "The following scenario is not found in all provided files and is being dropped: {}".format(
-                        name
-                    )
-                )
+    def _shared_scenarios(self) -> pd.Index:
+        cols = scenario_columns(self.frames[0])
+        for frame in self.frames[1:]:
+            cols = cols.intersection(scenario_columns(frame))
         if cols.empty:
-            msg = "While attempting to combine the scenario files an error was detected. No scenario columns were found in common between the files. For combining scenarios by extension at least one scenario needs to be found in common."
-            critical = ABPopup.abCritical(
-                "Combining scenario files.", msg, QPushButton("Cancel")
-            )
-            critical.exec_()
-            raise CriticalScenarioExtensionError
-        elif len(absent) > 0:
-            msg = (
-                "<p>While importing the scenario difference files one, or more, of the scenarios could not be found "
-                "between the files.</p> In these circumstances the Activity-Browser will only retain those "
-                "scenarios found in common between these files. If some desired scenarios are not included, then "
-                "please inspect your scenario files for the relevant columns."
-            )
-            warning = ABPopup.abWarning(
-                "Scenarios being dropped", msg, QPushButton("Ok"), QPushButton("Cancel")
-            )
-            warning.dataframe(pd.DataFrame({"Scenarios": list(absent)}), ["Scenarios"])
-            response = warning.exec_()
-            if response == warning.DialogCode.Rejected:
-                raise UnalignableScenarioColumnsWarning()
+            raise CriticalScenarioExtensionError("No scenario names are shared by all files.")
         return cols
 
     def _combine_indexes(self) -> pd.MultiIndex:
-        """Returns a union of all of the given dataframe indexes."""
+        """Return each exchange key once, even when an input repeats it."""
         iterable = iter(self.frames)
-        idx = next(iterable).index
+        idx = next(iterable).index.unique()
         for df in iterable:
-            idx = idx.union(df.index)
+            idx = idx.union(df.index.unique())
         return idx
 
     @staticmethod
@@ -235,8 +218,7 @@ class SuperstructureManager(object):
         columns = SUPERSTRUCTURE.append(cols)
         df = pd.DataFrame([], index=index, columns=columns)
         if not skip_checks:
-            SuperstructureManager.check_duplicates(data)
-            for f in data:
+            for f in SuperstructureManager.check_duplicates(data):
                 SuperstructureManager.check_scenario_exchange_values(f, cols)
                 df.loc[f.index, columns] = f.loc[:, columns]
         else:
@@ -376,27 +358,6 @@ class SuperstructureManager(object):
         )
 
     @staticmethod
-    def exchangesPopup() -> ABPopup:
-        """
-        Provides a popup message if there is an issue to find some of the scenario exchanges in the uploaded files
-
-        Returns
-        -------
-        A QDialog with a critical Error
-        """
-        msg = (
-            "<p>One, or several, exchanges (rows) in the scenario file could not be found in the database (meaning:"
-            " a part or all of the exchange information, i.e. input or output product/activity/unit/geography, or the"
-            " key, have no match in the project databases).</p> <p>It is not possible to proceed at this point."
-            " you may save the scenario file with an additional column indicating the problematic exchanges.</p>"
-        )
-        pop = ABPopup.abCritical(
-            "Exchange(s) not found", msg, QPushButton("Save"), QPushButton("Cancel")
-        )
-        pop.save_options()
-        return pop
-
-    @staticmethod
     @_time_it_
     def fill_empty_process_keys_in_exchanges(df: pd.DataFrame) -> pd.DataFrame:
         """identifies those exchanges in the input dataframe that are missing keys.
@@ -420,12 +381,8 @@ class SuperstructureManager(object):
             df = fill_df_keys_with_fields(df)
             _df = df.loc[df.loc[:, EXCHANGE_KEYS].isna().any(axis=1)]
             if not _df.empty:
-                sdf_keys = SuperstructureManager.exchangesPopup()
-                sdf_keys.dataframe_to_file(df, _df.index)
-                QApplication.restoreOverrideCursor()
-                sdf_keys.exec_()
                 raise ScenarioExchangeNotFoundError(
-                    "Cannot find key(s) in local databases."
+                    "Cannot find key(s) in local databases.", rows=_df.index
                 )
         return df
 
@@ -453,13 +410,9 @@ class SuperstructureManager(object):
             _ = get_activities_from_keys(df, db)
             df_ = pd.concat([df_, _], axis=0, ignore_index=False)
         if not df_.empty:
-            sdf_keys = SuperstructureManager.exchangesPopup()
-            sdf_keys.dataframe(df_, SUPERSTRUCTURE)
-            sdf_keys.dataframe_to_file(df, df_.index)
-            QApplication.restoreOverrideCursor()
-            sdf_keys.exec_()
             raise ScenarioExchangeNotFoundError(
-                "A key provided in the scenario file is not valid for the available database, consult the respective output."
+                "A key provided in the scenario file is not valid for the available database, consult the respective output.",
+                rows=df_.index.unique(),
             )
 
     @staticmethod
@@ -486,47 +439,13 @@ class SuperstructureManager(object):
         assert len(cols) > 0
         nas = _df.loc[:, cols].isna()
         if nas.all(axis=0).all():
-            msg = (
-                "<p>No exchange values could be observed in the last loaded scenario file. "
-                + "Exchange values must be recorded in a labelled scenario column with a name distinguishable from the"
-                + " default (required) columns, which are:</p>"
-                + SuperstructureManager.edit_superstructure_for_string()
-                + "<p>Please check the file contents for the scenario columns and the exchange amounts before loading again.</p>"
-            )
-            critical = ABPopup.abCritical(
-                "No scenario exchange data", msg, QPushButton("Cancel")
-            )
-            critical.exec_()
-            raise ScenarioExchangeDataNotFoundError
+            raise ScenarioExchangeDataNotFoundError("No scenario exchange amounts were found.")
         elif nas.any(axis=0).any():
             logger.warning(
                 "Replacing empty values from the last loaded scenario difference file"
             )
         if not is_numeric_dtype(np.array(_df.loc[:, cols])):
-            # converting to numeric only works on lists and with the coercive option
-            # any errors convert to np.nan and can then only be excluded if previous
-            # NaNs are masked by conversion to numeric values
-            _df.loc[:, cols] = _df.loc[:, cols].fillna(0)
-            bad_entries = pd.DataFrame(index=_df.index)
-            for col in cols:
-                bad_entries[col] = pd.to_numeric(df.loc[:, col], errors="coerce")
-            msg = (
-                "<p>Non-numeric data is present in the scenario exchange columns.</p><p> The Activity-Browser can "
-                "only deal with numeric data for the calculations. To resolve this corrections will need to be made "
-                "to these values in the scenario file.</p>"
-            )
-            critical = ABPopup.abCritical(
-                "Bad (non-numeric) input data",
-                msg,
-                QPushButton("Save"),
-                QPushButton("Cancel"),
-            )
-            QApplication.restoreOverrideCursor()
-            critical.dataframe(df[bad_entries.isna().any(axis=1)], SUPERSTRUCTURE)
-            critical.save_options()
-            critical.dataframe_to_file(df, bad_entries.isna().any(axis=1))
-            critical.exec_()
-            raise ScenarioExchangeDataNonNumericError()
+            raise ScenarioExchangeDataNonNumericError("Scenario amounts must be numeric.")
 
     @staticmethod
     @_time_it_
@@ -534,121 +453,7 @@ class SuperstructureManager(object):
         data: Optional[Union[pd.DataFrame, list]],
         index: list = ["to key", "from key", "flow type"],
     ):
-        """
-        Checks three fields to identify whether a scenario difference file contains duplicate exchanges:
-        'from key', 'to key' and 'flow type'
-        Produces a warning
-
-        Raises
-        ------
-        ImportCanceledError if the user cancels the import due to duplicate exchanges
-
-        Parameters
-        ----------
-        data: a pandas dataframe or list of pandas dataframes that will be checked for containing duplicates
-        index: nominally required, but probably best to avoid overwriting the default values. Used to indicate the
-            columns to check for duplication of an exchange
-
-        Returns
-        -------
-        A dataframe that contains only unique flow exchanges
-        """
+        """Keep the last row for each duplicate exchange within a file."""
         if isinstance(data, pd.DataFrame):
-            return SuperstructureManager._check_duplicate(data, index)
-        else:
-            # Each time the frames are gathered into a list
-            # and we are always checking the last file
-            # So only comparisons with the last file are required
-            count = 1
-            last = data[-count]
-            duplicated = {}
-            while count < len(data):
-                count += 1
-                # Fresh copies each pass: _check_duplicates inserts a "file"
-                # column; reusing the same frame on the 3rd+ file would create
-                # duplicate column labels and break pd.concat.
-                duplicates = SuperstructureManager._check_duplicates(
-                    last.copy(), data[-count].copy(), count
-                )
-                if not duplicates.empty:
-                    duplicated[count] = duplicates
-
-            if duplicated:
-                msg = (
-                    "<p>Duplicates have been found, meaning that there are several rows in the scenario file describing "
-                    "scenarios for the same flow. The AB can deal with this by discarding all but the last row for this "
-                    "exchange.</p> <p>Press 'Ok' to proceed, press 'Cancel' to abort.</p>"
-                )
-                warning = ABPopup.abWarning(
-                    "Duplicate flow exchanges",
-                    msg,
-                    QPushButton("Ok"),
-                    QPushButton("Cancel"),
-                )
-                warning.dataframe(
-                    pd.concat([file for file in duplicated.values()]),
-                    ["file"] + SUPERSTRUCTURE.tolist(),
-                )
-                QApplication.restoreOverrideCursor()
-                response = warning.exec_()
-                QApplication.setOverrideCursor(Qt.WaitCursor)
-                if response == warning.DialogCode.Rejected:
-                    raise ImportCanceledError
-            return data
-
-    @staticmethod
-    def _check_duplicates(
-        dfp: pd.DataFrame,
-        pdf: pd.DataFrame,
-        count: int,
-        index: list = ["to key", "from key", "flow type"],
-    ) -> pd.DataFrame:
-        # TODO fix variable names 'dfp' & 'pdf' to something undearstandeable
-        # TODO create useful docstring, already clear this is a private method from '_' prefix
-        """NOT TO BE USED OUTSIDE OF CALLING METHOD check_duplicates"""
-        # Work on copies so callers can safely pass the same frame again
-        # (e.g. last file vs each earlier file when combining 3+ scenarios).
-        dfp = dfp.copy()
-        pdf = pdf.copy()
-        # First save the original index and create a new one that can help the user identify duplicates in their files
-        d_idx = dfp.index
-        dfp.insert(0, "file", "1")  # add the file number
-        dfp.index = pd.Index([str(i) for i in range(dfp.shape[0])])
-        p_idx = pdf.index
-        pdf.insert(0, "file", str(count))  # add the file number
-        pdf.index = pd.Index([str(i) for i in range(pdf.shape[0])])
-        df = pd.concat([dfp, pdf], ignore_index=True)
-        dfp.index = d_idx
-        pdf.index = p_idx
-        dfp.drop_duplicates(index, keep="last", inplace=True)
-        return df.loc[df.duplicated(index, keep=False)]
-
-    @staticmethod
-    def _check_duplicate(
-        data: pd.DataFrame, index: list = ["to key", "from key", "flow type"]
-    ) -> pd.DataFrame:
-        # TODO create useful docstring, already clear this is a private method from '_' prefix
-        """NOT TO BE USED OUTSIDE OF CALLING METHOD check_duplicates"""
-        df = data.copy()
-        df.index = pd.Index([str(i) for i in range(df.shape[0])])
-        duplicates = df.duplicated(index, keep=False)
-        if duplicates.any():
-            msg = (
-                "<p>Duplicates have been found, meaning that there are several rows in the scenario file describing "
-                "scenarios for the same flow. The AB can deal with this by discarding all but the last row for this "
-                "exchange.</p> <p>Press 'Ok' to proceed, press 'Cancel' to abort.</p>"
-            )
-            warning = ABPopup.abWarning(
-                "Duplicate flow exchanges",
-                msg,
-                QPushButton("Ok"),
-                QPushButton("Cancel"),
-            )
-            warning.dataframe(df.loc[duplicates], SUPERSTRUCTURE)
-            QApplication.restoreOverrideCursor()
-            response = warning.exec_()
-            QApplication.setOverrideCursor(Qt.WaitCursor)
-            if response == warning.DialogCode.Rejected:
-                raise ImportCanceledError
-            data.drop_duplicates(index, keep="last", inplace=True)
-        return data
+            return data.drop_duplicates(index, keep="last")
+        return [frame.drop_duplicates(index, keep="last") for frame in data]

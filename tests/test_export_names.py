@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from activity_browser.bwutils.export_names import (
     activity_export_fields,
     contribution_compare_export_slug,
@@ -9,7 +11,6 @@ from activity_browser.bwutils.export_names import (
     relativity_export_slug,
 )
 from activity_browser.bwutils.lcia_overview import LCIACompareMode
-from activity_browser.ui.widgets.comparison_switch import Switches
 
 
 def test_lcia_compare_modes_produce_distinct_basenames():
@@ -48,7 +49,7 @@ def test_method_tuple_is_slugged():
 
 
 def test_contribution_compare_and_tab_slugs():
-    indexes = Switches(0, 1, 2)
+    indexes = SimpleNamespace(func=0, method=1, scenario=2)
     assert contribution_compare_export_slug(0, indexes) == "ref_flows"
     assert contribution_compare_export_slug(1, indexes) == "impacts"
     assert contribution_tab_slug("EF contributions") == "EF"

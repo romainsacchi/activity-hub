@@ -250,8 +250,10 @@ def test_graph_payload_unique_activities_keeps_two_cycle_boxes():
     assert ids == {0, 1}
     by_id = {n["id"]: n for n in payload["nodes"]}
     assert by_id[0]["can_collapse"] is True
+    assert by_id[0]["ancestor_ids"] == []
     assert by_id[1]["has_hidden_suppliers"] is False
     assert by_id[1]["can_collapse"] is False
+    assert by_id[1]["ancestor_ids"] == [0]
     pairs = {(e["source_id"], e["target_id"]) for e in payload["edges"]}
     assert pairs == {(1, 0), (0, 1)}
     by_pair = {(e["source_id"], e["target_id"]): e for e in payload["edges"]}

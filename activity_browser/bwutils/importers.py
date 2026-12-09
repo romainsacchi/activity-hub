@@ -12,7 +12,6 @@ from bw2io.strategies import (convert_activity_parameters_to_list,
                               csv_drop_unknown, csv_numerize,
                               csv_restore_booleans, csv_restore_tuples,
                               drop_falsey_uncertainty_fields_but_keep_zeros,
-                              link_iterable_by_fields,
                               normalize_biosphere_categories,
                               normalize_biosphere_names, normalize_units,
                               set_code_by_activity_hash,
@@ -23,7 +22,7 @@ from bw2data.serialization import JsonSanitizer, JsonWrapper
 from .errors import LinkingFailed
 from .strategies import (alter_database_name, csv_rewrite_product_key,
                          hash_parameter_group, link_exchanges_without_db,
-                         link_functional_processors, link_technosphere_same_database,
+                         link_biosphere_by_database, link_functional_processors, link_technosphere_same_database,
                          relink_exchanges_bw2package,
                          relink_exchanges_with_db, rename_db_bw2package,
                          parse_JSON_fields, metadatastore_link,
@@ -50,19 +49,15 @@ _EXCEL_PREP = (
 )
 
 
-def _excel_link_strategies(relink: dict | None = None):
+def _excel_link_strategies(relink: dict | None = None, metadata=None):
     strategies = [
-        functools.partial(
-            link_iterable_by_fields,
-            other=bd.Database(bd.config.biosphere),
-            kind="biosphere",
-        ),
+        link_biosphere_by_database,
         link_technosphere_same_database,
     ]
     if relink is not None:
         strategies.extend([
             functools.partial(alter_exchange_database_name, linking_dict=relink),
-            metadatastore_link,
+            functools.partial(metadatastore_link, metadata=metadata),
         ])
     strategies.append(link_functional_processors)
     return strategies
@@ -156,8 +151,18 @@ class ABExcelImporter(ExcelImporter):
             bd.parameters.recalculate()
         return [db]
 
-    def apply_basic_strategies(self):
-        self.apply_strategies(_EXCEL_PREP)
+    def apply_basic_strategies(self, *, skip_missing_migrations=False):
+        if not skip_missing_migrations:
+            self.apply_strategies(_EXCEL_PREP)
+            return
+        from bw2io.migrations import migrations
+
+        optional = {
+            normalize_biosphere_categories: "biosphere-2-3-categories",
+            normalize_biosphere_names: "biosphere-2-3-names",
+        }
+        self.apply_strategies([strategy for strategy in _EXCEL_PREP
+                               if strategy not in optional or optional[strategy] in migrations])
 
     def apply_db_name(self, db_name: str):
         """Apply a database name change strategy."""
@@ -166,8 +171,8 @@ class ABExcelImporter(ExcelImporter):
         )
         self.db_name = db_name
 
-    def apply_linking(self, relink: dict):
-        self.apply_strategies(_excel_link_strategies(relink))
+    def apply_linking(self, relink: dict, metadata=None):
+        self.apply_strategies(_excel_link_strategies(relink, metadata))
 
 
     def apply_strategies(self, strategies=None, verbose=False):
@@ -191,6 +196,33 @@ class ABPackage(BW2Package):
         "bw2temporalis",
         "bw_functional",
     }
+
+    @classmethod
+    def _prepare_obj(cls, obj, backwards_compatible=False):
+        from bw2data.backends import ActivityDataset, ExchangeDataset, SQLiteBackend
+
+        if type(obj) is not SQLiteBackend or backwards_compatible:
+            return super()._prepare_obj(obj, backwards_compatible)
+
+        # Fast Brightway writers can store the endpoints only in the indexed
+        # columns. Database.load() skips exchanges without a serialized output.
+        records = obj._get_queryset().select(ActivityDataset.database, ActivityDataset.code, ActivityDataset.data)
+        activities = {
+            (database, code): {**data, "exchanges": []}
+            for database, code, data in records.tuples().iterator()
+        }
+        exchanges = ExchangeDataset.select(
+            ExchangeDataset.input_database, ExchangeDataset.input_code,
+            ExchangeDataset.output_database, ExchangeDataset.output_code, ExchangeDataset.data,
+        ).where(ExchangeDataset.output_database == obj.name)
+        for input_database, input_code, output_database, output_code, data in exchanges.tuples().iterator():
+            output = (output_database, output_code)
+            if output in activities:
+                activities[output]["exchanges"].append({**data, "input": (input_database, input_code), "output": output})
+        return {
+            "metadata": obj.metadata, "name": obj.name,
+            "class": cls._get_class_metadata(obj), "data": activities,
+        }
 
     @classmethod
     def unrestricted_export(cls, obj, path: Path) -> Path:

@@ -7,7 +7,7 @@ Must not import ``tree`` or ``partition_plots``.
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from activity_browser.bwutils.graph_traversal.engine import (
     NodeId,
@@ -29,6 +29,52 @@ from activity_browser.bwutils.graph_traversal.engine import (
     format_graph_node_tooltip,
 )
 from activity_browser.bwutils.graph_traversal import engine as _engine
+
+if TYPE_CHECKING:
+    from bw_graph_tools.graph_traversal import NewNodeEachVisitGraphTraversal
+
+
+class SankeyNNEVState:
+    """Track open visits so the Sankey and Tree can use the same one-hop planner."""
+
+    def __init__(self, trav: NewNodeEachVisitGraphTraversal):
+        self._trav = trav
+        self.visited_nodes: set = set()
+
+    @property
+    def nodes(self):
+        return self._trav.nodes
+
+    @property
+    def edges(self):
+        return self._trav.edges
+
+    @property
+    def _root_node(self):
+        return self._trav._root_node
+
+    def traverse_from_node(self, unique_id, depth=1):
+        if unique_id in self.visited_nodes:
+            return False
+        node = self._trav.nodes.get(unique_id)
+        if node is None:
+            return False
+        n_before = len(self.nodes)
+        if unique_id == self._root_node.unique_id:
+            self._trav.traverse(depth=depth)
+        else:
+            self._trav.traverse(nodes=[node], depth=depth)
+        if (unique_id != self._root_node.unique_id and self._trav.exceeded_calculation_count
+                and len(self.nodes) == n_before):
+            return False
+        self.visited_nodes.add(unique_id)
+        return True
+
+    def snapshot(self):
+        return dict(self.nodes), list(self.edges), list(self._trav.flows), set(self.visited_nodes)
+
+    def restore(self, snap) -> None:
+        self._trav._nodes, self._trav._edges, self._trav._flows, self.visited_nodes = snap
 
 
 def run_expand_policy(
@@ -428,11 +474,12 @@ def merge_graph_edges(edges: list[dict]) -> list[dict]:
             best[pair] = rec
     return list(best.values())
 
-def overlay_inventory_directs(payload: dict, lca, total_score: float) -> None:
+def overlay_inventory_directs(payload: dict, lca, total_score: float, *, directs=None) -> None:
     """Replace visit-level directs with solved-inventory directs (unique-process Sankey)."""
-    from activity_browser.bwutils.lca_inputs import activity_direct_impacts
+    if directs is None:
+        from activity_browser.bwutils.lca_inputs import activity_direct_impacts
 
-    directs = activity_direct_impacts(lca)
+        directs = activity_direct_impacts(lca)
     if not directs:
         return
     unit = payload.get("unit") or ""
@@ -494,6 +541,25 @@ def mapped_edge_amounts(nodes: dict, edges: list, payload_nodes: list[dict]) -> 
             continue
         amounts[(src, tgt)] += float(getattr(edge, "amount", 0.0) or 0.0)
     return amounts
+
+
+def add_edge_amounts(payload: dict, nodes: dict, edges: list, product_name=None) -> None:
+    """Attach flow amounts after remapping traversal visits to displayed processes."""
+    amounts = mapped_edge_amounts(nodes, edges, payload["nodes"])
+    by_pair = {(edge.producer_unique_id, edge.consumer_unique_id): edge for edge in edges}
+    for record in payload["edges"]:
+        pair = (record.get("source_id"), record.get("target_id"))
+        original_pair = (record.get("producer_unique_id"), record.get("consumer_unique_id"))
+        original = by_pair.get(original_pair, by_pair.get(pair))
+        if original is not None:
+            record["amount"] = float(original.amount)
+            if product_name is not None and not record.get("product"):
+                record["product"] = product_name(original)
+        elif pair in amounts:
+            record["amount"] = amounts[pair]
+        record.setdefault("amount_unit", "")
+        record["tooltip"] = format_graph_edge_tooltip(record)
+
 
 def d3_graph_payload(
     nodes: dict,
@@ -675,6 +741,7 @@ def d3_graph_payload(
             "is_terminal": bool(terminal),
             "has_hidden_suppliers": bool(expand),
             "can_collapse": can_collapse,
+            "ancestor_ids": sorted(ancestors),
             "name": name,
             "location": loc,
             "product": product,

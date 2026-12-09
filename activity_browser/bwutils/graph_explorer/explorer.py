@@ -80,7 +80,7 @@ class GraphExplorer:
         self._open_incoming: set[int] = {self.center_id}
         self.direct_only = True
         self._paint_direct_neighbours()
-        self._listed_known = self._listed_exchange_ids(self.center_id)
+        self._listed_known = {self.center_id: self._listed_exchange_ids(self.center_id)}
 
     def _shown(self, host_id: int, key: FlowKey) -> set[int]:
         return self._revealed.setdefault((int(host_id), key), set())
@@ -93,18 +93,22 @@ class GraphExplorer:
                     found.add((key, c.process_id))
         return found
 
-    def refresh_listed_exchanges(self) -> None:
+    def refresh_listed_exchanges(self, host_id: int | None = None) -> None:
         """Re-read listed inputs/outputs: show new counterparts and drop deleted ones."""
+        host_id = self.center_id if host_id is None else int(host_id)
+        if host_id not in self.visible:
+            return
+        before = self._listed_known.get(host_id, set())
         invalidate = getattr(self.inventory, "invalidate", None)
         if callable(invalidate):
-            invalidate(self.center_id)
-        after = self._listed_exchange_ids(self.center_id)
-        for key, cid in after - self._listed_known:
-            self._shown(self.center_id, key).add(cid)
+            invalidate(host_id)
+        after = self._listed_exchange_ids(host_id)
+        for key, cid in after - before:
+            self._shown(host_id, key).add(cid)
             self.visible.add(cid)
         drop: set[int] = set()
-        for key, cid in self._listed_known - after:
-            self._shown(self.center_id, key).discard(cid)
+        for key, cid in before - after:
+            self._shown(host_id, key).discard(cid)
             drop.add(cid)
         still: set[int] = set()
         for ids in self._revealed.values():
@@ -115,7 +119,7 @@ class GraphExplorer:
         if self.selected_id in drop:
             self.selected_id = None
         self._open_incoming -= drop
-        self._listed_known = after
+        self._listed_known[host_id] = after
         self._drop_unreachable()
 
     def _paint_direct_neighbours(self) -> None:
@@ -251,6 +255,8 @@ class GraphExplorer:
         gone = self.visible - seen
         self.visible = seen
         self._open_incoming &= seen
+        for host_id in self._listed_known.keys() - seen:
+            del self._listed_known[host_id]
         if self.selected_id in gone:
             self.selected_id = None
         for key in list(self._revealed):
@@ -417,6 +423,8 @@ class GraphExplorer:
             return cached
 
         for pid in sorted(self.visible):
+            if pid not in self._listed_known:
+                self._listed_known[pid] = self._listed_exchange_ids(pid)
             card = self.inventory.card(pid) if hasattr(self.inventory, "card") else {}
             if not card:
                 name, location = self.inventory.label(pid)

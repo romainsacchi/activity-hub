@@ -47,6 +47,7 @@ from SALib.analyze import delta
 
 from activity_browser.bwutils.commontasks import exchange_label
 from activity_browser.bwutils.filesystem import get_project_ab_path
+from activity_browser.bwutils.graph_traversal.engine import traversal_settings
 from activity_browser.bwutils.uncertainty import uncertainty_cell_summary
 
 from .montecarlo import MonteCarloLCA
@@ -165,14 +166,16 @@ def get_lca(fu, method):
 def filter_technosphere_exchanges(lca, cutoff=0.05, max_calc=1000):
     """Return ``(producer, consumer)`` matrix index pairs above the traversal cutoff."""
     start = time()
-    res = NewNodeEachVisitGraphTraversal.calculate(lca, cutoff=cutoff, max_calc=int(max_calc))
+    settings = traversal_settings(lca, cutoff=cutoff, max_calc=int(max_calc))
+    traversal = NewNodeEachVisitGraphTraversal(lca, settings)
+    traversal.traverse()
     indices = [
-        (e.producer_index, e.consumer_index) for e in res["edges"] if e.consumer_index != -1
+        (e.producer_index, e.consumer_index) for e in traversal.edges if e.consumer_index != -1
     ]
     logger.info(
         f"TECHNOSPHERE {lca.technosphere_matrix.shape} filtering: "
         f"{len(indices)} / {lca.technosphere_matrix.getnnz()} exchanges, "
-        f"{res['calculation_count']} iterations, {np.round(time() - start, 2)} s"
+        f"{traversal.calculation_count} iterations, {np.round(time() - start, 2)} s"
     )
     return indices
 
@@ -181,7 +184,7 @@ def filter_biosphere_exchanges(lca, cutoff=0.005):
     """Return biosphere matrix indices contributing above ``cutoff`` × |LCA score|."""
     start = time()
     inv = lca.characterized_inventory
-    finv = inv.multiply(abs(inv) > abs(lca.score / (1 / cutoff)))
+    finv = inv.multiply(abs(inv) > abs(lca.score * cutoff))
     indices = list(zip(*finv.nonzero()))
     logger.info(
         f"BIOSPHERE {inv.shape} filtering: {finv.nnz} / {inv.nnz} exchanges "
@@ -246,15 +249,20 @@ def get_exchanges(lca, indices, biosphere=False, only_uncertain=True):
     return exchanges, matched_indices
 
 
-def get_exchanges_dataframe(exchanges, indices, biosphere=False):
+def get_exchanges_dataframe(exchanges, indices, biosphere=False, *, include_source=False):
     gsa_type = "biosphere" if biosphere else "technosphere"
     records = []
     for exc, _idx in zip(exchanges, indices):
         raw_input = bd.get_activity(exc.get("input"))
         raw_output = bd.get_activity(exc.get("output"))
         shortname, full_index = _format_exchange_names(raw_input, raw_output)
-        records.append(_gsa_record(gsa_type, shortname, exc, index=full_index))
-    return _select_gsa_columns(pd.DataFrame.from_records(records), metadata=True)
+        row = _gsa_record(gsa_type, shortname, exc, index=full_index)
+        if include_source:
+            row["source"] = {"process": str(_process_from_node(raw_output).id),
+                             "elementary" if biosphere else "supplier": str(
+                                 (raw_input if biosphere else _process_from_node(raw_input)).id)}
+        records.append(row)
+    return pd.DataFrame.from_records(records) if include_source else _select_gsa_columns(pd.DataFrame.from_records(records), metadata=True)
 
 
 def _characterization_mm(lca, method):
@@ -278,7 +286,7 @@ def _method_cf_uncertainty(method) -> dict:
     return result
 
 
-def get_CF_dataframe(lca, method, only_uncertain_CFs=True):
+def get_CF_dataframe(lca, method, only_uncertain_CFs=True, *, include_source=False):
     """Uncertain CF metadata. Returns ``(dataframe, mm_param_indices)``."""
     mm = _characterization_mm(lca, method)
     if mm is None:
@@ -299,10 +307,12 @@ def get_CF_dataframe(lca, method, only_uncertain_CFs=True):
         data[params_index] = _gsa_record(
             "characterization factor", name, {**cf_data, "uncertainty type": ut}
         )
+        if include_source:
+            data[params_index]["source"] = {"elementary": str(bio_act.id)}
 
     logger.info(f"CHARACTERIZATION FACTORS: {len(data)} / {len(mm.input_uncertainties())} included")
     df = pd.DataFrame(data).T
-    return _select_gsa_columns(df, metadata=True), df.index.to_numpy()
+    return (df if include_source else _select_gsa_columns(df, metadata=True)), df.index.to_numpy()
 
 
 def get_parameters_dataframe(mc):
@@ -381,14 +391,14 @@ class GlobalSensitivityAnalysis:
         if biosphere:
             indices = filter_biosphere_exchanges(self.lca, cutoff=self.cutoff_biosphere)
             exchanges, indices = get_exchanges(self.lca, indices, biosphere=True)
-            df = get_exchanges_dataframe(exchanges, indices, biosphere=True)
+            df = get_exchanges_dataframe(exchanges, indices, biosphere=True, include_source=True)
             self.b_indices, self.b_exchanges, self.dfb = indices, exchanges, df
         else:
             indices = filter_technosphere_exchanges(
                 self.lca, cutoff=self.cutoff_technosphere, max_calc=int(1e4)
             )
             exchanges, indices = get_exchanges(self.lca, indices)
-            df = get_exchanges_dataframe(exchanges, indices)
+            df = get_exchanges_dataframe(exchanges, indices, include_source=True)
             self.t_indices, self.t_exchanges, self.dft = indices, exchanges, df
         return df
 
@@ -406,7 +416,7 @@ class GlobalSensitivityAnalysis:
                 dfs.append(df)
 
         if self.mc.include_cfs:
-            self.dfcf, self.cf_param_indices = get_CF_dataframe(self.lca, self.method)
+            self.dfcf, self.cf_param_indices = get_CF_dataframe(self.lca, self.method, include_source=True)
             if not self.dfcf.empty:
                 dfs.append(self.dfcf)
         else:
@@ -422,7 +432,10 @@ class GlobalSensitivityAnalysis:
             self.metadata = pd.DataFrame()
             return
 
-        self.metadata = _select_gsa_columns(pd.concat(dfs, ignore_index=True), metadata=True)
+        metadata = pd.concat(dfs, ignore_index=True)
+        self.input_sources = [source if isinstance(source, dict) else None
+                              for source in metadata.get("source", [None] * len(metadata))]
+        self.metadata = _select_gsa_columns(metadata, metadata=True)
         self.metadata.set_index(GSA_INDEX_COLUMN, inplace=True)
 
     def _build_inputs(self):
@@ -504,18 +517,16 @@ class GlobalSensitivityAnalysis:
 
         t0 = time()
         self.Si = delta.analyze(
-            get_problem(self.X, self.metadata.index.tolist()), self.X, self.Y, print_to_console=False
+            get_problem(self.X, self.metadata.index.tolist()), self.X, self.Y,
+            print_to_console=False,
         )
         logger.info(f"Delta analysis took {np.round(time() - t0, 2)} s")
 
-        si_df = _normalize_salib_delta_columns(
-            pd.DataFrame(self.Si, index=self.metadata.index)
-        )
-        combined = (
-            si_df.sort_values("delta", ascending=False)
-            .join(self.metadata)
-            .reset_index()
-        )
+        si_df = _normalize_salib_delta_columns(pd.DataFrame(self.Si))
+        # The matrix input position is authoritative, including when display labels repeat.
+        self.result_order = si_df.sort_values("delta", ascending=False, kind="stable").index.to_list()
+        combined = pd.concat([self.metadata.reset_index(), si_df], axis=1).iloc[self.result_order]
+        self.row_sources = [self.input_sources[index] for index in self.result_order]
         self.df_final = _select_gsa_columns(combined)
         logger.info(f"GSA took {np.round(time() - start, 2)} s")
 
@@ -533,8 +544,7 @@ class GlobalSensitivityAnalysis:
         """MC input matrix with rows in the same order as :attr:`df_final`."""
         df_input = pd.DataFrame(self.X.T, index=self.metadata.index)
         if self.df_final is not None and not self.df_final.empty:
-            order = self.df_final[GSA_INDEX_COLUMN].tolist()
-            df_input = df_input.reindex(order)
+            df_input = df_input.iloc[self.result_order]
         return df_input
 
     def export_GSA_all(self, filepath: str | Path) -> Path:

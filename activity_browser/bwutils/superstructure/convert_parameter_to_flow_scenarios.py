@@ -45,7 +45,6 @@ from bw2data.backends import ExchangeDataset
 from bw2data.parameters import get_new_symbols
 from bw2parameters import Interpreter, MissingName, ParameterSet
 
-from activity_browser.mod import bw2data as bd
 from activity_browser.bwutils import superstructure
 from activity_browser.bwutils.superstructure.utils import SUPERSTRUCTURE
 from activity_browser.bwutils.utils import Parameters, StaticParameters
@@ -348,6 +347,8 @@ def convert_parameter_to_flow_scenarios(parameter_scenarios: pd.DataFrame) -> pd
 
 if __name__ == "__main__":
     """Example runnable script for local parameter->flow conversion."""
+    import bw2data as bd
+
     project = "a brightway 2.5 project"
     path = r"path to scenario file"
     parameter_file = "INPUT - parameter scenarios.xlsx"

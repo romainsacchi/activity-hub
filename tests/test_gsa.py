@@ -18,7 +18,6 @@ from activity_browser.bwutils.sensitivity_analysis import (
     get_CF_dataframe,
     get_lca,
 )
-from activity_browser.app.pages.lca_results.plots import GSAPlot
 from activity_browser.bwutils.uncertainty import (
     uncertainty_cell_summary,
     uncertainty_field_name,
@@ -155,46 +154,6 @@ def test_normalize_salib_delta_columns_maps_balanced():
 
     legacy = pd.DataFrame({"delta": [0.1], "delta_conf": [0.01]})
     assert _normalize_salib_delta_columns(legacy).equals(legacy)
-
-
-def test_gsa_plot_renders_sample_dataframe():
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import pandas as pd
-    from qtpy import QtWidgets
-
-    if QtWidgets.QApplication.instance() is None:
-        QtWidgets.QApplication([])
-
-    df = pd.DataFrame(
-        {
-            GSA_NAME_COLUMN: ["input A", "input B"],
-            GSA_TYPE_COLUMN: ["technosphere", "biosphere"],
-            "delta": [0.5, 0.3],
-            "delta_conf": [0.05, 0.04],
-        }
-    )
-    plot = GSAPlot()
-    plot.plot(df, max_rows=10)
-    assert len(plot.ax.patches) == 2
-
-    plot.figure.canvas.draw()
-    patch = [c for c in plot.ax.containers if getattr(c, "patches", None)][0].patches[0]
-    renderer = plot.figure.canvas.get_renderer()
-    bbox = patch.get_window_extent(renderer)
-    from matplotlib.backend_bases import MouseEvent
-
-    event = MouseEvent(
-        "motion_notify_event",
-        plot.figure.canvas,
-        (bbox.x0 + bbox.x1) / 2,
-        (bbox.y0 + bbox.y1) / 2,
-    )
-    tip = plot.bar_patch_tooltip(event)
-    assert tip is not None
-    assert "input A" in tip
-    assert "0.5" in tip
 
 
 def test_triangular_uncertainty_summary():

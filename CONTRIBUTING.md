@@ -89,51 +89,12 @@ Jupyter notebook!
 This will give us a solid starting point on how to implement the feature in the activity browser as well as write tests 
 for it!
 
-### What should I know before getting started?
-The activity browser is an open-source project. 
-On deciding you want to contribute to the activity browser, it might be unclear where in the code certain kinds of 
-functionality or features are placed. 
-This section is here to help give some direction.
+### Where code belongs
 
-- __Controllers__
-
-  [Controllers](https://github.com/LCA-ActivityBrowser/activity-browser/tree/main/activity_browser/controllers) 
-  in the activity browser act as go-betweens for the Qt application and the underlying brightway layer. 
-  Ideally, these controllers are called exclusively through signals from the Qt application and will in turn call
-  methods and classes that edit the structured data in brightway.
-  If you want to present a warning or question to the user when they try and change brightway data, you can use a 
-  controller to do so.
-
-- __BW-Utils__
-
-  The code, methods and classes in the 
-  [`bwutils`](https://github.com/LCA-ActivityBrowser/activity-browser/tree/main/activity_browser/bwutils)
-  directory are kept separate from the rest of the application specifically because they are only dependent on-, and 
-  extensions of the brightway layer.  
-  Keeping a strict separation between brightway and the rest of the activity browser application allows for future 
-  changes to the brightway code to be handled in one place.
-
-- __Tables__
-
-  [Tables](https://github.com/LCA-ActivityBrowser/activity-browser/tree/main/activity_browser/ui/tables) 
-  in the activity browser are one of the more complex parts of the application as these are required to both present 
-  the data from brightway as well as handle the editing of this data (through the model embedded in
-  the table class).
-
-- __Figures__
-
-  [Figures](https://github.com/LCA-ActivityBrowser/activity-browser/blob/main/activity_browser/ui/figures.py) 
-  constructed in the Activity Browser are currently implemented in matplotlib through either using pandas .plot or 
-  matplotlib directly.
-  In the future we want to move to a different library, to make figures more interactive.
-
-- __Graphs__
-
-  These graphs are made up out of two parts, the 
-  [__python__](https://github.com/LCA-ActivityBrowser/activity-browser/tree/main/activity_browser/ui/web) 
-  part which extracts information from brightway and prepares a JSON document, and the 
-  [__javascript__](https://github.com/LCA-ActivityBrowser/activity-browser/tree/main/activity_browser/static/javascript) 
-  part which presents a given JSON document as a graph (built using the JavaScript dagre D3 library).
+- [Web service](activity_browser/web/) handles local requests, Project sessions, jobs, and imports and exports.
+- [Browser assets](activity_browser/web/assets/) contain the interface, tables, and interactive figures.
+- [Brightway utilities](activity_browser/bwutils/) provide reusable calculation, inventory, and metadata logic.
+- [ADR 0022](adr/0022-local-web-interface.md) describes the local browser architecture and compatibility requirements.
 
 ### Setting up a development environment
 If you want to contribute code, we suggest the following setup:
@@ -208,33 +169,8 @@ git push origin dev
 Prefer GitHub pull requests when review, CI gating, or a release record matters.
 
 ### Running and writing tests
-If you want to check whether your changes break anything essential, you can run the automated tests. 
-This requires some additional packages.
 
-```bash
-conda install -n dev_ab pytest pytest-mock pytest-qt pytest-cov
-```
-
-You can then run the tests inside the repo like this:
-
-```bash
-# You can add the -v or --cov=activity_browser arguments to add additional
-# information to the output of the test.
-py.test
-# OR
-pytest
-# OR
-python -m pytest
-```
-
-An AB window will open and perform some automated actions. 
-If you interfere, the tests will most likely fail. 
-Also note that having multiple instances of the AB open can lead to unexpected responses.
-
-In an ideal case, you can write your own tests for new features that you add.
-Please see the tests that are already present in the 
-[`tests`](https://github.com/LCA-ActivityBrowser/activity-browser/tree/main/tests) folder or look at the 
-[pytest-qt documentation](https://pytest-qt.readthedocs.io/en/latest/) for inspiration and examples.
+Install the development package with `python -m pip install -e '.[testing]'` and run `pytest` from the checkout. See [the test guide](tests/README.md) for isolated Brightway fixtures, browser-facing tests, and the Chromium smoke test.
 
 ### Pull requests
 Once you are happy with your changes to AB, please open a pull-request **into `dev`**. 
@@ -281,9 +217,7 @@ When the tests pass on a pull-request, one of the maintainers of AB will review 
   - Writing useful tooltips, labels and other things that can help users in the software,
   - Updating the wiki in 
     [`./activity_browser/docs/wiki`](https://github.com/LCA-ActivityBrowser/activity-browser/tree/main/activity_browser/docs/wiki)
-- Where possible, avoid importing and using brightway2 classes and methods directly in the Qt application code. 
-  If some complex data processing is needed, see if your use-case is covered by bwutils instead. 
-  If bwutils does not contain any for your use-case you are welcome to add it.
+- Put reusable Brightway processing and scientific logic in `bwutils/`.
 - Always create changes on your own fork, even if you have write access to the main repository
 - Do not squash and merge pull requests into `main` (or from `dev` into `main`); use **“Create a merge commit”**
 - Do try to write descriptive commit messages:

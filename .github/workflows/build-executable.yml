@@ -27,9 +27,6 @@ jobs:
           - os: macos-latest
             platform: macos-arm64
     runs-on: ${{ matrix.os }}
-    env:
-      # Headless PyInstaller analysis imports Qt via collect_all.
-      QT_QPA_PLATFORM: offscreen
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -58,7 +55,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            binutils libegl1 libgl1 libxkbfile1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
             libxcb-xinerama0 libxcb-xfixes0 libxcb-shape0 \
             libfuse2 desktop-file-utils
@@ -74,19 +71,27 @@ jobs:
         if: runner.os != 'macOS'
         uses: astral-sh/setup-uv@v2
 
-      - name: Sync dependencies (Windows / Linux)
+      - name: Install dependencies (Windows / Linux)
         if: runner.os != 'macOS'
         shell: bash
         run: |
-          uv sync --prerelease=allow
-          uv pip install pyinstaller
+          set -euo pipefail
+          # Resolve only for this runner's build interpreter.
+          uv venv --python 3.12
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            build_python="$(cygpath -w "$PWD/.venv/Scripts/python.exe")"
+          else
+            build_python="$PWD/.venv/bin/python"
+          fi
+          echo "ACTIVITY_HUB_BUILD_PYTHON=$build_python" >> "$GITHUB_ENV"
           # pypardiso is a Windows marker dep in pyproject; install explicitly for
           # Linux x86_64 stand-alones too (pulls pip `mkl` + OpenMP libs).
-          uv pip install pypardiso
+          uv pip install --python "$build_python" --prerelease=allow -e . pyinstaller pypardiso
           # Reinstall with VERSION from the env so dist-info (and the frozen app)
           # report the build stamp, not setup.py's default 0.0.0.
-          uv pip install -e . --force-reinstall --no-deps
-          uv run --no-sync python -c "from importlib.metadata import version; import activity_browser, PyInstaller; print('ready', PyInstaller.__version__, 'activity-hub', version('activity-hub'))"
+          uv pip install --python "$build_python" -e . --force-reinstall --no-deps
+          uv pip check --python "$build_python"
+          "$build_python" -c "from importlib.metadata import version; import activity_browser, PyInstaller; print('ready', PyInstaller.__version__, 'activity-hub', version('activity-hub'))"
 
       - name: Set up micromamba (macOS)
         if: runner.os == 'macOS'
@@ -113,7 +118,9 @@ jobs:
           # Pip deps into the micromamba prefix; reinstall umfpack after so pip
           # cannot replace conda-forge SuiteSparse binaries.
           python -m pip install pyinstaller
-          python -m pip install -e .
+          shrecc_wheels="$(mktemp -d)"
+          python packaging/macos/build-shrecc-wheel.py "$shrecc_wheels"
+          python -m pip install -e . "$shrecc_wheels"/*.whl
           micromamba install -y -n ab-freeze -c conda-forge "scikit-umfpack>=0.4.2"
           python -m pip install -e . --force-reinstall --no-deps
           python -c "from importlib.metadata import version; import activity_browser, PyInstaller; print('ready', PyInstaller.__version__, 'activity-hub', version('activity-hub'))"
@@ -125,17 +132,21 @@ jobs:
           if [[ "${{ runner.os }}" == "macOS" ]]; then
             micromamba run -n ab-freeze python - <<'PY'
           import pathlib, sys
+          import bw2calc
           import scikits.umfpack
+          from shrecc import NewDatabase, __version__ as shrecc_version
 
+          assert bw2calc.UMFPACK, "Brightway did not load UMFPACK for SHRECC"
           prefix = pathlib.Path(sys.prefix)
           required = ("libumfpack", "libsuitesparseconfig", "libamd")
           for name in required:
               hits = list(prefix.glob(f"lib/{name}*"))
               print(f"{name}:", hits)
               assert hits, f"{name} not found under {prefix}"
+          print(f"SHRECC {shrecc_version} ready: {NewDatabase.__name__}")
           PY
           else
-            uv run --no-sync python - <<'PY'
+            "$ACTIVITY_HUB_BUILD_PYTHON" - <<'PY'
           from pypardiso import factorized, spsolve
           import pathlib, sys
           prefix = pathlib.Path(sys.prefix)
@@ -150,9 +161,13 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ runner.os }}" == "macOS" ]]; then
+            # Pathways declares an old pathlib backport. PyInstaller requires
+            # the standard-library implementation supplied by Python 3.12.
+            micromamba run -n ab-freeze python -m pip uninstall -y pathlib
             micromamba run -n ab-freeze pyinstaller pyinstaller.spec
           else
-            uv run --no-sync pyinstaller pyinstaller.spec
+            uv pip uninstall --python "$ACTIVITY_HUB_BUILD_PYTHON" pathlib
+            "$ACTIVITY_HUB_BUILD_PYTHON" -m PyInstaller pyinstaller.spec
           fi
 
       - name: Export dependency freeze
@@ -189,7 +204,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PLIST="dist/Activity Browser.app/Contents/Info.plist"
+          PLIST="dist/Activity Hub.app/Contents/Info.plist"
           test -f "$PLIST"
           # PyInstaller console=True sets LSBackgroundOnly; that breaks Finder launches.
           if /usr/libexec/PlistBuddy -c 'Print :LSBackgroundOnly' "$PLIST" 2>/dev/null | grep -qx 'true'; then
@@ -198,34 +213,20 @@ jobs:
           fi
           echo "OK: LSBackgroundOnly is not true"
 
-      - name: Guard macOS QtWebEngine support is bundled
+      - name: Verify macOS application signature
         if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          PROC="$(find "dist/Activity Browser.app" -name QtWebEngineProcess -type f | head -n 1)"
-          ICU="$(find "dist/Activity Browser.app" -path '*/QtWebEngineCore.framework/Resources/icudtl.dat' | head -n 1)"
-          if [[ -z "$PROC" ]]; then
-            echo "FAIL: QtWebEngineProcess missing from Activity Browser.app" >&2
-            exit 1
-          fi
-          if [[ -z "$ICU" ]]; then
-            echo "FAIL: QtWebEngine Resources (icudtl.dat) missing from Activity Browser.app" >&2
-            exit 1
-          fi
-          echo "OK: $PROC"
-          echo "OK: $ICU"
+        run: codesign --verify --strict "dist/Activity Hub.app"
 
       - name: Guard macOS SuiteSparse is bundled
         if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
-          APP="dist/Activity Browser.app"
+          APP="dist/Activity Hub.app"
           for name in libumfpack libsuitesparseconfig libamd; do
             HIT="$(find "$APP" -name "${name}*" | head -n 1)"
             if [[ -z "$HIT" ]]; then
-              echo "FAIL: ${name}* missing from Activity Browser.app" >&2
+              echo "FAIL: ${name}* missing from Activity Hub.app" >&2
               exit 1
             fi
             echo "OK: $HIT"
@@ -234,18 +235,39 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          set -euo pipefail
+          "$ACTIVITY_HUB_BUILD_PYTHON" packaging/linux/check-glibc.py dist/activity-browser
           chmod +x packaging/linux/create-appimage.sh
           packaging/linux/create-appimage.sh "$AB_VERSION"
+          "$ACTIVITY_HUB_BUILD_PYTHON" packaging/linux/check-glibc.py \
+            "dist/installers/ActivityBrowser-${AB_VERSION}-linux-x86_64.AppImage"
 
-      - name: Smoke-test stand-alone launch
+      - name: Smoke-test the standalone browser application
         shell: bash
-        env:
-          # Job already sets QT_QPA_PLATFORM=offscreen; keep smoke isolated from runner home.
-          AB_SKIP_SETTINGS_ON_STARTUP: "1"
-          AB_NO_SEARCHER: "1"
-          SMOKE_SECONDS: "90"
         run: |
           chmod +x packaging/smoke-standalone.sh
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            ACTIVITY_HUB_SMOKE_PYTHON="$(micromamba run -n ab-freeze python -c 'import sys; print(sys.executable)')"
+          else
+            ACTIVITY_HUB_SMOKE_PYTHON="$ACTIVITY_HUB_BUILD_PYTHON"
+          fi
+          export ACTIVITY_HUB_SMOKE_PYTHON
+          PLAYWRIGHT_BROWSERS_PATH="$PWD/dist/smoke-browser"
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            PLAYWRIGHT_BROWSERS_PATH="$(cygpath -w "$PLAYWRIGHT_BROWSERS_PATH")"
+          fi
+          export PLAYWRIGHT_BROWSERS_PATH
+          smoke_playwright="playwright==1.65.3"
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            "$ACTIVITY_HUB_SMOKE_PYTHON" -m pip install "$smoke_playwright"
+          else
+            uv pip install --python "$ACTIVITY_HUB_SMOKE_PYTHON" "$smoke_playwright"
+          fi
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            "$ACTIVITY_HUB_SMOKE_PYTHON" -m playwright install --with-deps --only-shell chromium
+          else
+            "$ACTIVITY_HUB_SMOKE_PYTHON" -m playwright install --only-shell chromium
+          fi
           packaging/smoke-standalone.sh
 
       - name: Collect release-ready files
@@ -254,9 +276,7 @@ jobs:
         run: |
           mkdir -p dist/upload
           cp -f "dist/ActivityBrowser-${AB_VERSION}-${{ matrix.platform }}-dependencies.txt" dist/upload/
-          if [[ -f dist/smoke-standalone.log ]]; then
-            cp -f dist/smoke-standalone.log dist/upload/
-          fi
+          cp -f dist/smoke-web.log dist/upload/
           if [[ "${{ runner.os }}" == "Windows" ]]; then
             cp -f dist/installers/ActivityBrowser-${AB_VERSION}-windows-x64-setup.exe dist/upload/
           elif [[ "${{ runner.os }}" == "macOS" ]]; then
@@ -278,5 +298,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-log-${{ env.AB_VERSION }}-${{ matrix.platform }}
-          path: dist/smoke-standalone.log
+          path: |
+            dist/smoke-web.log
           if-no-files-found: ignore

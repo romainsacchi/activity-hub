@@ -285,14 +285,39 @@ def build_lcia_overview(
     flip_groups: bool = False,
 ) -> LCIAOverviewData:
     """Build grouped-bar data for the LCIA landing tab."""
-    fu_labels = list(mlca.fu_labels.values())
     method_labels = list(mlca.method_labels.values())
-    method_units = _method_group_units(method_labels, mlca)
-    fu_rows = _reference_flow_table_rows(mlca)
+    return build_score_comparison(
+        mlca.lca_scores,
+        list(mlca.fu_labels.values()),
+        method_labels,
+        _method_group_units(method_labels, mlca),
+        _reference_flow_table_rows(mlca),
+        scenario_labels=list(getattr(mlca, "scenario_names", ()) or ()),
+        compare=compare, relative=relative, scenario_index=scenario_index,
+        method_index=method_index, flip_groups=flip_groups,
+    )
+
+
+def build_score_comparison(
+    scores: np.ndarray,
+    fu_labels: list[str],
+    method_labels: list[str],
+    method_units: dict[str, str],
+    fu_rows: list[dict],
+    *,
+    scenario_labels: list[str],
+    compare: LCIACompareMode,
+    relative: bool,
+    scenario_index: int = 0,
+    method_index: int = 0,
+    flip_groups: bool = False,
+) -> LCIAOverviewData:
+    """Build the same comparisons from live or previously saved LCA scores."""
+    scenario_scores = scores[:, :, scenario_index] if scores.ndim == 3 else scores
 
     if compare == LCIACompareMode.REFERENCE_FLOWS:
-        absolute = lcia_scores_array(mlca, scenario_index)[:, [method_index]]
-        unit = unit_of_method(mlca.methods[method_index])
+        absolute = scenario_scores[:, [method_index]]
+        unit = method_units[method_labels[method_index]]
         group_units = {g: unit for g in fu_labels}
         y_label = unit if not relative else RELATIVE_Y_LABEL
         values, abs_values, rel_values, group_labels, series_labels = _grouped_matrix(
@@ -306,7 +331,7 @@ def build_lcia_overview(
         )
 
     elif compare == LCIACompareMode.FLOWS_X_METHODS:
-        absolute = lcia_scores_array(mlca, scenario_index)
+        absolute = scenario_scores
         (
             values,
             abs_values,
@@ -325,11 +350,10 @@ def build_lcia_overview(
         )
 
     elif compare == LCIACompareMode.FLOWS_X_SCENARIOS:
-        if not hasattr(mlca, "scenario_names"):
+        if not scenario_labels:
             raise ValueError("Scenario comparison requires scenario LCA results")
-        scenario_labels = list(mlca.scenario_names)
-        absolute = mlca.lca_scores[:, method_index, :]
-        unit = unit_of_method(mlca.methods[method_index])
+        absolute = scores[:, method_index, :]
+        unit = method_units[method_labels[method_index]]
         group_units = (
             {g: unit for g in fu_labels}
             if not flip_groups
@@ -347,14 +371,13 @@ def build_lcia_overview(
         )
 
     elif compare == LCIACompareMode.FLOWS_X_SCENARIOS_X_METHODS:
-        if not hasattr(mlca, "scenario_names"):
+        if not scenario_labels:
             raise ValueError("Scenario comparison requires scenario LCA results")
-        scenario_labels = list(mlca.scenario_names)
         panels: list[LCIAOverviewPanel] = []
         table_parts: list[pd.DataFrame] = []
         for m_idx, method_label in enumerate(method_labels):
-            absolute = mlca.lca_scores[:, m_idx, :]
-            unit = unit_of_method(mlca.methods[m_idx])
+            absolute = scores[:, m_idx, :]
+            unit = method_units[method_label]
             group_units = (
                 {g: unit for g in fu_labels}
                 if not flip_groups
@@ -445,9 +468,13 @@ def build_lcia_overview(
 
 
 def available_compare_modes(mlca: MLCA, has_scenarios: bool) -> list[LCIACompareMode]:
-    n_fu = len(mlca.func_units)
-    n_m = len(mlca.methods)
-    n_scen = len(getattr(mlca, "scenario_names", []) or [])
+    return score_compare_modes(
+        len(mlca.func_units), len(mlca.methods),
+        len(getattr(mlca, "scenario_names", []) or []) if has_scenarios else 0,
+    )
+
+
+def score_compare_modes(n_fu: int, n_m: int, n_scen: int) -> list[LCIACompareMode]:
     modes: list[LCIACompareMode] = []
     if n_fu > 0 and n_m > 0:
         modes.append(LCIACompareMode.REFERENCE_FLOWS)
@@ -455,8 +482,8 @@ def available_compare_modes(mlca: MLCA, has_scenarios: bool) -> list[LCIACompare
         modes.append(LCIACompareMode.FLOWS_X_METHODS)
     elif n_fu > 1 and n_m == 1:
         modes.append(LCIACompareMode.FLOWS_X_METHODS)
-    if has_scenarios and n_fu > 0 and n_m > 0 and n_scen > 1:
+    if n_fu > 0 and n_m > 0 and n_scen > 1:
         modes.append(LCIACompareMode.FLOWS_X_SCENARIOS)
-    if has_scenarios and n_fu > 0 and n_m > 0 and n_scen > 0:
+    if n_fu > 0 and n_m > 0 and n_scen > 0:
         modes.append(LCIACompareMode.FLOWS_X_SCENARIOS_X_METHODS)
     return modes

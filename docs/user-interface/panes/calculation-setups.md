@@ -3,30 +3,22 @@ title: Calculation Setups
 parent: Panes
 ---
 
-<div class="image-container">
-<div>
-    <h1 class="fs-9">Calculation Setups pane</h1>
-    <p class="fs-6 fw-300">Get an overview of the calculation setups in your current project.</p>
-</div>
-<img src="../../assets/panes-calculation-setups.png" width="250"/>
-</div>
+# Calculation setups
 
-## Elements
-### Calculation Setups View
-The Calculation Setups view displays a list of all calculation setups in your project, along with how many functional units and impact categories are associated with each setup.
+**Saved setups** lists the setups in your Project. The reference-flow and impact-category counts include disabled rows. A composite demand counts as one reference-flow row.
 
 ## Actions
 ### Open Calculation Setup
-Open a calculation setup in the Calculation Setup Page by double-clicking the entry.
+Select a setup name to open it. To open several, check their rows and choose **Open selected setups**. Each setup gets its own view.
 
 ### Create New Calculation Setup
-Click the "New calculation setup..." button to create a new calculation setup. You will be prompted to enter a name after which a new calculation setup will be created and opened in the Calculation Setup Page.
+Choose **New setup**, enter a name, and select **Save setup**.
 
 ### Delete Calculation Setup
-Right-click a calculation setup and click the "Delete calculation setup" button to remove it from your project. You will be prompted to confirm the deletion. This action cannot be undone.
+Check the rows to remove, choose **Delete selected setups**, and confirm the listed names. If a selected setup changes before confirmation, review the deletion again. Deletion is permanent.
 
 ### Rename Calculation Setup
-Right-click a calculation setup and click the "Rename calculation setup" button to change its name. You will be prompted to enter a new name for the calculation setup.
+Open a setup, choose **Rename**, and save the new name. Use **Duplicate** to save a copy under a new name.
 
 ### Calculate Setup
-Right-click a calculation setup and click the "Calculate" option to initiate the calculation for the selected setup. This will directly open the Calculation Results Page once the calculation is complete.
+Choose **Run** beside a saved setup to run its Standard calculation. For a Scenario calculation, open the setup and use the **Calculation mode** selector.

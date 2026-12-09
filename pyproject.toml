@@ -33,20 +33,23 @@ classifiers = [
 ]
 requires-python = ">=3.11, <3.15"
 dependencies = [
-    "ab-plugin-clic==0.1.0a2",
     "arrow",
     "brightpath>=1.0.0a17,<2; python_version >= '3.12'",
     "bw2analyzer>=0.11.5",
-    "bw2calc>=2.0",
-    "bw2data>=4.1",
+    # 2.2.1 handles the string version exposed by bw2data 4.8.
+    "bw2calc>=2.2.1",
+    "bw2data>=4.8",
     "bw2parameters>=1.1",
-    "bw2io>=0.9.3",
+    "bw2io>=0.9.17",
     # 0.7+: np.in1d → np.isin (NumPy 2.4 removed in1d; breaks Tree/Sankey)
     "bw_graph_tools>=0.7",
     "bw_processing>=1.0",
     "bw_simapro_csv >=0.2.6",
+    # Scenario packages use the 1.x API, including DataPackageException in Pathways.
+    "datapackage>=1.15.4,<2",
     "edges>=1.5.2,<1.6; python_version < '3.13'",
     "ecoinvent_interface",
+    "keyring>=25.6,<26",
     # Cap below 1.0: AB's Monte Carlo ResourceGroup patch still imports
     # matrix_utils.aggregation (removed in 1.0) and needs a rewrite before
     # adopting bw_processing 2 / stats_arrays 5 that 1.0 requires.
@@ -55,19 +58,16 @@ dependencies = [
     "networkx",
     "numpy>=1.26",
     "pandas>=2.3,<4",
+    "peewee>=4.0.1",
     "pathways>=1.0.3,<1.1; python_version < '3.13'",
     # The released Premise distribution does not yet include the TRAILS exporter.
     "premise @ https://github.com/polca/premise/archive/9059f2fbdbe1eea8a8fb84626f838eb2f150f31c.tar.gz ; python_version >= '3.12'",
     "py7zr>=1.0",
     "pyperclip",
-    # Cap below 6.12: QThread.eventDispatcher() returns a deleted shiboken
-    # wrapper there, which fails CI (e.g. Ubuntu / Python 3.11 aborts with
-    # exit 134 / core dump; other OS jobs hit RuntimeError on the same path).
-    "pyside6>=6.5.0,<6.12",
     "pypardiso ; platform_system == 'Windows'",
     "pyprind",
-    "qtpy",
     "regioinvent[bw25]>=1.4.1,<2",
+    "requests>=2.32,<3",
     "salib>=1.4",
     "scipy>=1.10",
     # SHRECC 0.2 installs Intel MKL through pypardiso.
@@ -87,14 +87,12 @@ testing = [
     "pytest",
     "pytest-cov",
     "pytest-env",
-    "pytest-qt",
     "pytest-mock",
 ]
 dev = [
     "pytest",
     "pytest-cov",
     "pytest-env",
-    "pytest-qt",
     "pytest-mock",
     "setuptools",
 ]

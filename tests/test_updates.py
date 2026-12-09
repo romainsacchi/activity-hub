@@ -1,6 +1,7 @@
 """Update-check seam: channel-local version discovery (no Qt)."""
 from __future__ import annotations
 
+from concurrent.futures import Future
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,6 +16,7 @@ from activity_browser.bwutils.updates import (
     normalize_base_version,
     should_show_auto_prompt,
 )
+from activity_browser.web.help import ReleaseChecks
 
 
 @pytest.mark.parametrize(
@@ -55,17 +57,79 @@ def test_activity_browser_workspace_uses_hub_releases():
     check.assert_called_once_with(current_version="3.0.0", timeout=5.0, for_hub=True)
 
 
-def test_hub_update_uses_release_tags_for_the_installed_build():
+def test_web_workspace_status_reuses_a_running_check_and_retries_after_failure(monkeypatch):
+    from activity_browser.bwutils.workspace_resources import WorkspaceResources
+    from activity_browser.web import help as help_page
+
+    monkeypatch.setattr(WorkspaceResources, "installed_version", lambda self: "1.0.0")
+    failed = Future()
+    succeeded = Future()
+    with patch.object(help_page, "ThreadPoolExecutor") as executor:
+        queue = executor.return_value
+        queue.submit.side_effect = [failed, succeeded]
+        updates = ReleaseChecks(True)
+        assert updates.workspace_status("BrightPath") == {"state": "checking"}
+        assert updates.workspace_status("BrightPath") == {"state": "checking"}
+        queue.submit.assert_called_once_with(check_workspace_update, "brightpath", "1.0.0")
+        failed.set_exception(OSError("Offline"))
+        assert updates.workspace_status("BrightPath") == {"state": "failed"}
+        assert updates.workspace_status("BrightPath") == {"state": "checking"}
+        release = WorkspaceRelease("1.1.0", "https://pypi.org/project/brightpath/1.1.0/")
+        succeeded.set_result(release)
+        expected = {"state": "complete", "release": {"version": release.version, "url": release.url}}
+        assert updates.workspace_status("BrightPath") == expected
+        assert updates.workspace_status("BrightPath") == expected
+        assert ReleaseChecks(False).workspace_status("BrightPath") == {"state": "disabled"}
+        assert queue.submit.call_count == 2
+        updates.close()
+
+
+@pytest.mark.parametrize(("action", "persisted"), [("skip", "1.1.0"), ("later", None)])
+def test_web_application_update_shares_pending_check_and_preserves_desktop_dismissal(action, persisted):
+    from activity_browser.web import help as help_page
+
+    check = Future()
+    later_check = Future()
+    settings = MagicMock()
+    settings.global_config = {"updates": {"skipped_version": None}}
+    released = UpdateCheckResult("pip", "1.0.0", "1.0.0", latest_display="1.1.0",
+                                 latest_base="1.1.0", update_available=True)
+    with (patch.object(help_page, "ThreadPoolExecutor") as executor,
+          patch.object(help_page, "global_settings", return_value=settings)):
+        queue = executor.return_value
+        queue.submit.side_effect = [check, later_check]
+        updates = ReleaseChecks(True)
+        updates.start_startup()
+        assert updates.application_status(startup=True) == {"state": "checking"}
+        assert updates.start_manual() == {"state": "checking"}
+        queue.submit.assert_called_once_with(help_page.check_application, terminal=True)
+        check.set_result(released)
+        assert updates.application_status(startup=True)["notify"] is True
+        with pytest.raises(ValueError, match="Check for updates again"):
+            updates.dismiss_application(action, "1.2.0")
+        updates.dismiss_application(action, released.latest_base)
+        assert settings.global_config["updates"]["skipped_version"] == persisted
+        assert settings.save_global.call_count == (1 if persisted else 0)
+        assert updates.application_status(startup=True)["notify"] is False
+        assert updates.start_manual() == {"state": "checking"}
+        later_check.set_result(released)
+        assert updates.application_status()["result"]["update_available"] is True
+        assert ReleaseChecks(False).application_status(startup=True) == {"state": "disabled"}
+        updates.close()
+
+
+@pytest.mark.parametrize(("channel", "tag"), [("pip", "1.1.0"), ("conda", "1.1.0"), ("stand-alone", "1.1.1-stand-alone")])
+def test_hub_update_uses_release_tags_for_the_installed_build(channel, tag):
     releases = [
         {"tag_name": "1.1.0"},
         {"tag_name": "1.1.1-stand-alone"},
         {"tag_name": "1.2.0a1"},
     ]
     with patch("requests.get", return_value=_ok_response(releases)) as get:
-        result = check_for_updates(current_version="1.0.0", channel="conda", for_hub=True)
+        result = check_for_updates(current_version="1.0.0", channel=channel, for_hub=True)
     assert result.application_name == "Activity Hub"
     assert result.update_available
-    assert result.latest_base == "1.1.0"
+    assert result.latest_display == tag
     assert result.release_page_url == "https://github.com/romainsacchi/activity-hub/releases"
     assert get.call_args.args[0] == "https://api.github.com/repos/romainsacchi/activity-hub/releases"
 
@@ -227,18 +291,18 @@ def test_should_show_auto_prompt_fails_closed_on_unparseable_skip():
     assert should_show_auto_prompt(result, skipped_version="not-a-version", snoozed=False) is False
 
 
-def test_pre_flight_checks_does_not_hit_the_network():
-    """Startup version print must not block on update discovery."""
-    from activity_browser import __main__ as ab_main
+def test_about_reads_installed_versions_without_network():
+    from activity_browser.web import help as web_help
 
+    libraries = {"bw2data": "4.8", "bw2io": "0.9.17", "bw2calc": "2.5"}
     with (
-        patch("requests.get", side_effect=AssertionError("network during pre_flight")) as get,
-        patch(
-            "activity_browser.bwutils.updates.check_for_updates",
-            side_effect=AssertionError("check during pre_flight"),
-        ),
-        patch.object(ab_main.metadata, "version", return_value="3.0.0b1") as version,
+        patch("requests.get", side_effect=AssertionError("network during About")) as get,
+        patch.object(web_help, "detect_install_channel", return_value="pip"),
+        patch.object(web_help, "__version__", "3.0.0b1"),
+        patch.object(web_help, "version", side_effect=libraries.__getitem__),
     ):
-        ab_main.pre_flight_checks()
+        details = web_help.about()
+
     get.assert_not_called()
-    version.assert_called_once_with("activity-hub")
+    assert details["version"] == "3.0.0b1"
+    assert details["libraries"] == libraries

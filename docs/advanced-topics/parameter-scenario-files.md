@@ -62,7 +62,7 @@ The conversion considers **formula-bearing exchanges** linked to your parameters
 
 ## File formats and import
 
-You can use the same formats as for other scenario imports supported in the Calculation Setup (e.g. Excel `.xlsx` / `.xls`, CSV). The file is read as a table; ensure **`Name`** and **`Group`** are present so Activity Browser selects **parameter scenario** mode rather than a raw flow scenario file.
+Use any of the [supported scenario file formats](scenario-calculations.md#replace-a-scenario-file-in-the-browser), including Excel `.xlsx` and CSV. Include **`Name`** and **`Group`** so Activity Browser reads the table as a parameter scenario.
 
 ## Related reading
 

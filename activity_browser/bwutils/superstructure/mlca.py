@@ -5,18 +5,14 @@ import numpy as np
 import pandas as pd
 import bw2calc as bc
 import bw2data as bd
-from qtpy.QtWidgets import QPushButton
 
-from activity_browser.mod import bw2data as bd
 
 from ..errors import ScenarioExchangeNotFoundError
 from ..multilca import MLCA, Contributions
 from ..utils import Index
-from ..metadata import MetaDataStore
 from .dataframe import (arrays_from_indexed_superstructure,
                         filter_databases_indexed_superstructure,
                         scenario_names_from_df)
-from .file_dialogs import ABPopup
 from .scenario_overlay import ScenarioOverlay, uncertainty_flags_for_indices
 
 try:
@@ -24,7 +20,6 @@ try:
 except ModuleNotFoundError:
     pass  # removed in bw25
 
-metadata = MetaDataStore()
 
 class SuperstructureMLCA(MLCA):
     """Subclass of the `MLCA` class which adds another dimension in the form
@@ -164,11 +159,7 @@ class SuperstructureMLCA(MLCA):
                 # This is to be used as a fail safe for the case where we don't catch a bad exchange during the import
                 # process, or if something else causes an issue with the exchange
                 msg = f"One of the activities in the exchange between ({index.input.database}, {index.input.code}) and ({index.output.database}, {index.output.code}) from the scenario file is not present within the designated database. Please check both keys for this exchange within your scenario file with the corresponding databases."
-                critical = ABPopup.abCritical(
-                    "Scenario Key Error", msg, QPushButton("Cancel")
-                )
-                critical.exec_()
-                raise ScenarioExchangeNotFoundError
+                raise ScenarioExchangeNotFoundError(msg) from e
 
     def update_matrices(self) -> None:
         """A Simplified version of the `PackagesDataLoader.update_matrices` method.

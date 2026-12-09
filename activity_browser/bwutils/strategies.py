@@ -19,7 +19,7 @@ import bw2data as bd
 from bw2data.backends import ActivityDataset, sqlite3_lci_db
 
 from ..bwutils.errors import ExchangeErrorValues
-from .commontasks import clean_activity_name
+from .commontasks import biosphere_node_types, clean_activity_name
 
 
 
@@ -65,6 +65,26 @@ def _relink_exchange_input(exc: dict, relink: dict) -> None:
 
 
 _SKIP_INTERNAL_LINK = ("__ab_skip_internal_link__", "")
+
+
+def link_biosphere_by_database(data: list) -> list:
+    """Resolve explicitly internal elementary flows from the workbook."""
+    internal, external = [], []
+    for activity in data:
+        database = activity.get("database")
+        for exchange in activity.get("exchanges", []):
+            if exchange.get("input") or exchange.get("type") != "biosphere":
+                continue
+            candidates = internal if database and exchange.get("database") == database else external
+            candidates.append(exchange)
+    if internal:
+        link_iterable_by_fields(
+            [{"exchanges": internal}], other=data, fields=("database", "name", "categories", "unit"),
+            other_node_kinds=biosphere_node_types(),
+        )
+    if external:
+        link_iterable_by_fields([{"exchanges": external}], other=bd.Database(bd.config.biosphere), kind="biosphere")
+    return data
 
 
 def link_technosphere_same_database(data: list) -> list:
@@ -138,15 +158,18 @@ def link_functional_processors(data: list) -> list:
     return data
 
 
-def metadatastore_link(data: list) -> list:
-    """Link remaining unlinked exchanges using the project MetaDataStore."""
-    from .metadata import MetaDataStore
-    mds = MetaDataStore()
+def metadatastore_link(data: list, metadata=None) -> list:
+    """Link remaining unlinked exchanges using the Project's Activity metadata."""
+    if metadata is None:
+        from .activity_metadata import read_primary_metadata, read_secondary_metadata
 
-    if mds.dataframe is None or mds.dataframe.empty:
+        metadata = read_primary_metadata().join(
+            read_secondary_metadata(sqlite3_lci_db._filepath, None, ["unit", "categories"])
+        )
+    if metadata.empty:
         return data
 
-    columns = set(mds.dataframe.columns)
+    columns = set(metadata.columns)
     for act in data:
         for exc in act.get("exchanges", []):
             if exc.get("input"):
@@ -160,11 +183,9 @@ def metadatastore_link(data: list) -> list:
             }
             if not kwargs:
                 continue
-            try:
-                match = mds.match(**kwargs)
-            except Exception as e:
-                logger.debug(f"metadatastore_link skipped exchange: {e}")
-                continue
+            match = metadata
+            for column, value in kwargs.items():
+                match = match[match[column].fillna("").astype(str) == str(value)]
             if len(match) == 1:
                 exc["input"] = match.index[0]
 

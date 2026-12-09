@@ -78,8 +78,7 @@ Slash skills with `disable-model-invocation` are **not** auto-run. The workflow 
 
 Package-level notes remain useful and are not replaced by this tree:
 
-- `activity_browser/app/README.md`
-- `activity_browser/ui/README.md`
+- `adr/0022-local-web-interface.md` for the local launcher, browser interface, and Project compatibility
 - `activity_browser/bwutils/README.md`
 - `activity_browser/mod/README.md`
 - `tests/README.md`

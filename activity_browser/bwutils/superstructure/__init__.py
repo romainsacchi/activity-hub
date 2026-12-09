@@ -2,10 +2,7 @@
 from .dataframe import (scenario_names_from_df, scenario_replace_databases,
                         superstructure_from_arrays, superstructure_from_scenario_exchanges)
 from .excel import get_sheet_names, import_from_excel
-from .file_dialogs import ABPopup
 from .file_imports import ABCSVImporter, ABFeatherImporter, ABFileImporter
-from .manager import SuperstructureManager
-from .mlca import SuperstructureContributions, SuperstructureMLCA
 from .utils import (
     SUPERSTRUCTURE,
     _time_it_,
@@ -15,3 +12,15 @@ from .utils import (
     missing_superstructure_columns,
     parameters_to_sdf,
 )
+
+
+def __getattr__(name):
+    if name == "SuperstructureManager":
+        from .manager import SuperstructureManager
+
+        return SuperstructureManager
+    if name in {"SuperstructureContributions", "SuperstructureMLCA"}:
+        from . import mlca
+
+        return getattr(mlca, name)
+    raise AttributeError(name)

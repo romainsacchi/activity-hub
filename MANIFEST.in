@@ -12,3 +12,5 @@ recursive-include activity_browser *.ttf
 recursive-include activity_browser *.xlsx
 recursive-include activity_browser *.csv
 recursive-include activity_browser *.md
+
+prune activity_browser/ui

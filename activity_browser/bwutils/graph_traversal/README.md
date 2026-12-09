@@ -5,7 +5,7 @@ Brightway/graph helpers for the LCA Results **Tree** tab and **Sankey** tab. No 
 ## Placement
 
 - Brightway-only graph math → this package (`bwutils/graph_traversal/`)
-- Application-aware Tree and Sankey pages → `activity_browser/app/pages/lca_results/`
+- Browser service adapters and charts → `activity_browser/web/traversal.py` and `activity_browser/web/assets/`
 - Do not put display-set, Adjust, unique-process, or payload math in the Sankey tab widget
 
 See ADR-0001 (layering) and ADR-0008 (this package).

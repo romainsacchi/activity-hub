@@ -9,26 +9,38 @@ from .workspace_scenarios import _stage_databases
 
 def run_clic(config):
     import requests
-    from ab_clic.client import ClicClient
+    from activity_browser.bwutils.clic_core.client import ClicClient, has_noncommercial_license
+    from activity_browser.bwutils.clic_core.metadata import catalog_metadata
+
+    def version_details(version):
+        return {
+            **version, "catalogue_metadata": catalog_metadata(version),
+            "noncommercial": has_noncommercial_license(version),
+        }
 
     operation = config["operation"]
     with requests.Session() as session:
         client = ClicClient(session)
         if operation == "catalogue":
-            result = client.search_datasets(config["query"], config["page"])
+            result = client.search_datasets(
+                config["query"], config["page"], field=config["field"],
+                exclude_noncommercial=config["exclude_noncommercial"],
+                column_filters=config["column_filters"], direction=config["direction"],
+            )
+            result["results"] = [version_details(version) for version in result["results"]]
             return {"catalogue": result}
         if operation == "version":
-            return {"version_record": client.dataset_from_link(config["url"])}
+            return {"version_record": version_details(client.dataset_from_link(config["url"]))}
         return _prepare_export(config, client)
 
 
 def _prepare_export(config, client):
     import bw2data as bd
-    from ab_clic.background import choose_target
-    from ab_clic.inventory import prepare_inventory, write_inventory
-    from ab_clic.linking import LinkIssue, describe_exchange
-    from ab_clic.pending import ImportPlan, PendingExport, save_pending, remove_pending
-    from ab_clic.records import import_record
+    from activity_browser.bwutils.clic_core.background import choose_target
+    from activity_browser.bwutils.clic_core.inventory import prepare_inventory, write_inventory
+    from activity_browser.bwutils.clic_core.linking import LinkIssue, describe_exchange
+    from activity_browser.bwutils.clic_core.pending import ImportPlan, PendingExport, save_pending, remove_pending
+    from activity_browser.bwutils.clic_core.records import import_record
 
     technosphere, biosphere = config["technosphere"], config["biosphere"]
     if technosphere not in bd.databases or biosphere not in bd.databases or technosphere == biosphere:

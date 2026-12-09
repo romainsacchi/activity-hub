@@ -1,63 +1,21 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for Activity Browser stand-alone builds (onedir)."""
-import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, copy_metadata
+from PyInstaller.utils.hooks import collect_all, collect_data_files, copy_metadata
 from importlib.util import find_spec
-
-# collect_all imports package submodules in a subprocess. On headless CI Linux
-# that pulls in Qt and aborts without a platform plugin unless we set this.
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 # SPECPATH is injected by PyInstaller when this file is executed.
 spec_root = Path(SPECPATH).resolve()
 license_file = spec_root / "LICENSE.txt"
 copyright_file = spec_root / "COPYRIGHT.txt"
 icon_ico = spec_root / "activity_browser" / "static" / "icons" / "main" / "activitybrowser.ico"
-icon_png = spec_root / "activity_browser" / "static" / "icons" / "main" / "activitybrowser.png"
+icon_png = spec_root / "activity_browser" / "static" / "icons" / "main" / "activityhub-slate-vermilion.png"
 
 binaries = []
 extra_datas = []
 extra_hiddenimports = []
-
-
-def _replace_dir(src: Path, dest: Path) -> None:
-    import shutil
-
-    if dest.is_symlink() or dest.is_file():
-        dest.unlink()
-    elif dest.is_dir():
-        shutil.rmtree(dest)
-    shutil.copytree(src, dest, symlinks=False)
-    print(f"Copied {src.name} -> {dest}")
-
-
-def _copy_macos_qtwebengine_support(app_path: Path) -> None:
-    """Ship QtWebEngineProcess + resource .pak files into the .app.
-
-    Missing either causes QWebEnginePage to abort() (SIGABRT).
-    """
-    import PySide6
-
-    qt_lib = Path(PySide6.__file__).resolve().parent / "Qt" / "lib"
-    src_fw = qt_lib / "QtWebEngineCore.framework"
-    src_helpers = src_fw / "Helpers"
-    src_resources = src_fw / "Resources"
-    if not src_helpers.is_dir() or not src_resources.is_dir():
-        raise SystemExit(
-            f"Incomplete QtWebEngineCore.framework under {src_fw} "
-            "(need Helpers and Resources)"
-        )
-
-    for fw in app_path.glob("**/QtWebEngineCore.framework"):
-        proc = fw / "Helpers/QtWebEngineProcess.app/Contents/MacOS/QtWebEngineProcess"
-        if not proc.is_file():
-            _replace_dir(src_helpers, fw / "Helpers")
-        # Resources hold icudtl.dat / *.pak; Qt searches framework/Resources first.
-        if not (fw / "Resources" / "icudtl.dat").is_file():
-            _replace_dir(src_resources, fw / "Resources")
 
 
 def _collect_prefix_libs(patterns, dest, *, resolve=False):
@@ -147,14 +105,21 @@ block_cipher = None
 # collect_all pulls package data *and* modules. Using only collect_data_files
 # creates an on-disk activity_browser/ tree without .py files, which shadows
 # the frozen package (namespace package) and breaks imports like __main__.
+qt_packages = ("qtpy", "PySide6", "PySide2", "PyQt6", "PyQt5", "shiboken6")
 ab_datas, ab_binaries, ab_hiddenimports = collect_all("activity_browser")
-ab_datas += copy_metadata("activity-hub")
-for workspace_package in ("ab_clic", "edges", "pathways", "premise", "shrecc", "trails"):
+for distribution in ("activity-hub", "bw2data", "bw2io", "bw2calc"):
+    ab_datas += copy_metadata(distribution)
+# Tabulator resolves its loaders and parsers by import path when reading a scenario package.
+for workspace_package in ("edges", "pathways", "premise", "shrecc", "tabulator", "trails"):
     if find_spec(workspace_package) is not None:
         workspace_data, workspace_binaries, workspace_imports = collect_all(workspace_package)
         ab_datas += workspace_data
         ab_binaries += workspace_binaries
         ab_hiddenimports += workspace_imports
+# The scenario package readers load geographic definitions, version files and schemas at runtime.
+for support_package in ("constructive_geometries", "datapackage", "tableschema"):
+    if find_spec(support_package) is not None:
+        ab_datas += collect_data_files(support_package)
 binaries += ab_binaries
 ab_datas += extra_datas
 
@@ -170,11 +135,6 @@ hiddenimports = sorted(
         + [
             "activity_browser",
             "activity_browser.__main__",
-            "PySide6",
-            # Named so PyInstaller's WebEngine hooks run (AB imports via qtpy).
-            "PySide6.QtWebEngineCore",
-            "PySide6.QtWebEngineWidgets",
-            "PySide6.QtWebEngineQuick",
             "bw2data",
             "bw2io",
             "bw2calc",
@@ -193,7 +153,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=list(qt_packages),
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
@@ -243,16 +203,15 @@ coll = COLLECT(
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
-        name="Activity Browser.app",
-        icon=str(icon_png) if icon_png.exists() else None,
+        name="Activity Hub.app",
+        icon=str(icon_png),
         bundle_identifier="org.activity-browser.ActivityBrowser",
         info_plist={
-            "CFBundleName": "Activity Browser",
-            "CFBundleDisplayName": "Activity Browser",
+            "CFBundleName": "Activity Hub",
+            "CFBundleDisplayName": "Activity Hub",
             "CFBundleShortVersionString": "3.0.0",
             "NSHighResolutionCapable": True,
             # Belt-and-suspenders if console is ever flipped back to True.
             "LSBackgroundOnly": False,
         },
     )
-    _copy_macos_qtwebengine_support(spec_root / "dist" / "Activity Browser.app")

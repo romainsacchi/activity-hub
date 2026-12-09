@@ -27,7 +27,7 @@ class MetaDataSearchEngine(SearchEngine):
             self.current_database = database
         else:
             self.database_ids = None
-            self.current_database = "_@@NO_DB_"
+            self.current_database = None
         return self.database_ids
 
     def reset_database_id_manager(self):
@@ -47,7 +47,7 @@ class MetaDataSearchEngine(SearchEngine):
             self.database_words = self.reverse_dict_many_to_one({_id: self.identifier_to_word[_id] for _id in ids})
             self.all_database_words[database] = self.database_words
         else:
-            self.database_words = None
+            self.database_words = self.word_to_identifier
         return self.database_words
 
     def reset_database_word_manager(self, database):
@@ -77,6 +77,7 @@ class MetaDataSearchEngine(SearchEngine):
 
     def reset_all_caches(self, databases):
         self.reset_database_id_manager()
+        self.reset_search_cache(None)
         for database in databases:
             self.reset_database_word_manager(database)
             self.reset_search_cache(database)
@@ -305,6 +306,8 @@ class MetaDataSearchEngine(SearchEngine):
         self.database_word_manager(database)
 
         queries = self.build_queries(text)
+        if not queries:
+            return Counter() if return_counter else []
 
         # make list of unique original words
         orig_words = OrderedDict()

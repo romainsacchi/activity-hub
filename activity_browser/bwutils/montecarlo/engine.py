@@ -18,7 +18,7 @@ import bw2calc as bc
 import numpy as np
 import pandas as pd
 
-from activity_browser.bwutils.multilca import _load_cs, databases_for_fu_keys
+from activity_browser.bwutils.calculation_setup import databases_for_fu_keys, load_calculation_setup
 from activity_browser.bwutils.montecarlo.scenarios import build_overlay_from_df
 from activity_browser.bwutils.parameters import (
     MonteCarloParameterManager,
@@ -104,7 +104,7 @@ class MonteCarloLCA(object):
         self.last_run_scenario = None
         self.last_run_includes = None
 
-        _load_cs(self, self.cs["inv"], self.cs["ia"])
+        load_calculation_setup(self, self.cs["inv"], self.cs["ia"])
         self.method_index = {m: i for i, m in enumerate(self.methods)}
         self.rev_method_index = {i: m for i, m in enumerate(self.methods)}
 

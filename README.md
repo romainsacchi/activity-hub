@@ -1,6 +1,6 @@
 # Activity Hub
 
-Activity Hub brings Activity Browser and specialist life cycle assessment tools together in one Brightway desktop application.
+Activity Hub brings Activity Browser and specialist life cycle assessment tools together in a local web application for Brightway. The launcher opens a tab in your default browser.
 
 Run these commands from the checkout to install and launch Activity Hub.
 

@@ -112,3 +112,13 @@ def test_reconcile_compatible_keeps_intersection():
     )
     assert result.mismatched is False
     assert result.included == ["A | X"]
+
+
+def test_file_selection_preserves_names_that_contain_the_combination_separator():
+    name = "A | regional"
+    assert derive_file_flags([name], [[name]], MODE_PRODUCT) == [[True]]
+    axes = [[name, "B"], ["X", "Y"]]
+    included = uncheck_name(product_universe(axes), axes, 0, name, MODE_PRODUCT)
+    assert included == ["B | X", "B | Y"]
+    assert derive_file_flags(included, axes, MODE_PRODUCT) == [[False, True], [True, True]]
+    assert check_name(included, axes, 0, name, MODE_PRODUCT) == product_universe(axes)

@@ -54,21 +54,22 @@ class Ecoinvent7zImporter:
         """
         if self.is_compressed:
             # extract the elementary exchanges to a temporary location
-            with py7zr.SevenZipFile(self.archive_path, mode='r') as archive:
-                temp = tempfile.gettempdir()
-                archive.extract(temp, ["MasterData/ElementaryExchanges.xml"])
-                bio_file = os.path.join(temp, "MasterData", "ElementaryExchanges.xml")
+            with tempfile.TemporaryDirectory() as folder:
+                with py7zr.SevenZipFile(self.archive_path, mode='r') as archive:
+                    archive.extract(folder, ["MasterData/ElementaryExchanges.xml"])
+                self._install_biosphere(biosphere_name, os.path.join(folder, "MasterData", "ElementaryExchanges.xml"))
         else:
-            bio_file = os.path.join(self.archive_path, "MasterData", "ElementaryExchanges.xml")
+            self._install_biosphere(biosphere_name, os.path.join(self.archive_path, "MasterData", "ElementaryExchanges.xml"))
 
-        # initiate the importer with the elementary exchanges file
+    @staticmethod
+    def _install_biosphere(biosphere_name, bio_file):
         importer = Ecospold2BiosphereImporter(biosphere_name, None, bio_file)
 
         # install the biosphere
         importer.apply_strategies()
         importer.write_database(searchable=False)
 
-    def install_ecoinvent(self, db_name, biosphere_name: str = "biosphere3"):
+    def install_ecoinvent(self, db_name, biosphere_name: str = "biosphere3", *, parallel=True):
         """
         Runs the importer by reading the .7z archive into memory and multiprocessing it from there. This is faster than
         the usual method which is very much IO-bound.
@@ -83,7 +84,9 @@ class Ecoinvent7zImporter:
             spold_bytes = self.read_archive_to_bytes()
 
             # process the in-memory data to a dict format and applying strategies
-            db_data = self.process_bytes(spold_bytes, db_name)
+            db_data = self.process_bytes(spold_bytes, db_name) if parallel else [
+                self.extract_activity(contents, db_name) for contents in spold_bytes.values()
+            ]
         else:
             # if the archive is not compressed, we can use the standard importer
             db_data = Ecospold2DataExtractor.extract(os.path.join(self.archive_path, "datasets"), db_name)

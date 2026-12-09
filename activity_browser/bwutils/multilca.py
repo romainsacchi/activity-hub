@@ -10,6 +10,8 @@ import pandas as pd
 
 from activity_browser.mod.bw2analyzer import ABContributionAnalysis
 
+from .calculation_setup import databases_for_fu_keys, load_calculation_setup as _load_cs
+from .contribution_values import contribution_row_order, normalize_contributions
 from .commontasks import (
     get_fu_label,
     get_method_label,
@@ -18,40 +20,17 @@ from .commontasks import (
 )
 from .errors import ReferenceFlowValueError
 from .lcia_overview import normalize_column
-from .metadata import MetaDataStore
+from .activity_metadata import read_primary_metadata, read_secondary_metadata
+from bw2data.backends import sqlite3_lci_db
 
-metadata = MetaDataStore()
+
+def _contribution_metadata():
+    return read_primary_metadata().join(
+        read_secondary_metadata(sqlite3_lci_db._filepath, None, ["unit", "categories", "reference product"])
+    )
 
 
 ca = ABContributionAnalysis()
-
-
-def databases_for_fu_keys(fu_activity_keys: Iterable) -> set[str]:
-    """Dependent databases reachable from reference-flow ``(database, code)`` keys."""
-
-    def get_dependents(dbs: set, dependents: list) -> set:
-        for dep in (bd.databases[db].get("depends", []) for db in dependents):
-            if not dbs.issuperset(dep):
-                dbs = get_dependents(dbs.union(dep), dep)
-        return dbs
-
-    dbs = set(f[0] for f in fu_activity_keys)
-    return get_dependents(dbs, list(dbs))
-
-
-def _load_cs(obj, inv: list, ia: list) -> None:
-    """Brightway 2.5 inv/ia keys and full label dicts on ``obj``."""
-    obj.func_units = list(inv)
-    obj.fu_demands = {str(i): fu for i, fu in enumerate(obj.func_units)}
-    obj.fu_keys = tuple(obj.fu_demands)
-    obj.fu_activity_keys = list(next(iter(fu)) for fu in obj.func_units)
-    obj.methods = list(ia)
-    obj.fu_labels = {
-        i: get_fu_label(bd.get_activity(next(iter(fu))))
-        for i, fu in enumerate(obj.func_units)
-    }
-    obj.method_labels = {i: get_method_label(m) for i, m in enumerate(obj.methods)}
-    obj.scenario_labels = {}
 
 
 def setup_index(key) -> int | None:
@@ -65,15 +44,15 @@ def setup_index(key) -> int | None:
     return None
 
 
-def _index_label(mlca: "MLCA", key, fields: list | None = None) -> str:
+def _index_label(mlca: "MLCA", key, fields: list | None = None, metadata=None) -> str:
     """Index key → display label (reference flow, method, or metadata fields)."""
     if fields is not None:
         if isinstance(key, str):
             return key.strip()
-        if key in metadata.keys:
+        if key in metadata.index:
             return " | ".join(
                 str(v).strip()
-                for v in metadata.get_metadata(key, fields).values
+                for v in metadata.reindex(columns=fields).loc[key].values
                 if pd.notna(v) and str(v).strip()
             )
         if isinstance(key, tuple):
@@ -187,8 +166,6 @@ class MLCA(object):
     """
 
     def __init__(self, cs_name: str, lca_class: bc.LCA = bc.LCA, cs: dict | None = None):
-        from qtpy.QtWidgets import QApplication, QMessageBox
-
         self.cs_name = cs_name
         try:
             cs = cs if cs is not None else bd.calculation_setups[cs_name]
@@ -199,15 +176,6 @@ class MLCA(object):
         # cs['inv'] contains all reference flows (rf),
         # all values of rf are the individual reference flow items.
         if [v for rf in cs["inv"] for v in rf.values() if v == 0]:
-            msg = QMessageBox()
-            msg.setWindowTitle("Reference flows equal 0")
-            msg.setText("All reference flows must be non-zero.")
-            msg.setInformativeText(
-                "Please enter a valid value before calculating LCA results again."
-            )
-            msg.setIcon(QMessageBox.Warning)
-            QApplication.restoreOverrideCursor()
-            msg.exec_()
             raise ReferenceFlowValueError("Reference flow == 0")
 
         _load_cs(self, cs["inv"], cs["ia"])
@@ -385,16 +353,15 @@ class Contributions(object):
     DEFAULT_EF_AGGREGATES = ["none"] + DEFAULT_EF_FIELDS
 
     def __init__(self, mlca):
-        from activity_browser.app import metadata
-
         if not isinstance(mlca, MLCA):
             raise ValueError("Must pass an MLCA object. Passed:", type(mlca))
         self.mlca = mlca
+        self.metadata = _contribution_metadata()
 
         # Set default metadata keys (those not in the dataframe will be eliminated)
 
-        self.act_fields = [fn for fn in self.DEFAULT_ACT_FIELDS if fn in metadata.dataframe.columns]
-        self.ef_fields = [fn for fn in self.DEFAULT_EF_FIELDS if fn in metadata.dataframe.columns]
+        self.act_fields = [fn for fn in self.DEFAULT_ACT_FIELDS if fn in self.metadata.columns]
+        self.ef_fields = [fn for fn in self.DEFAULT_EF_FIELDS if fn in self.metadata.columns]
 
         # Specific datastructures for retrieving relevant MLCA data
         # inventory: inventory, reverse index, metadata keys, metadata fields
@@ -433,17 +400,7 @@ class Contributions(object):
         Score mode uses ``|net total|``; when the net is zero but contributions
         have mixed signs, falls back to the range (sum of absolute values).
         """
-        if total_range:
-            total = np.abs(contribution_array).sum(axis=1, keepdims=True)
-        else:
-            total = np.abs(contribution_array.sum(axis=1, keepdims=True))
-            zero_net = (total == 0) | ~np.isfinite(total)
-            if np.any(zero_net):
-                range_total = np.abs(contribution_array).sum(axis=1, keepdims=True)
-                total = np.where(zero_net, range_total, total)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            result = 100.0 * contribution_array / total
-        return np.where(total == 0, 0.0, result)
+        return normalize_contributions(contribution_array, total_range)
 
     def _build_dict(
         self,
@@ -509,7 +466,7 @@ class Contributions(object):
     def _apply_reference_flow_columns(meta: pd.DataFrame, keys: list) -> pd.DataFrame:
         """Align product/name metadata with reference-flow semantics for table display."""
         for key in keys:
-            if key not in metadata.keys:
+            if key not in meta.index:
                 continue
             try:
                 product, process_name, _, _ = reference_flow_parts(bd.get_activity(key))
@@ -530,6 +487,7 @@ class Contributions(object):
         x_fields: Optional[list] = None,
         special_keys: Optional[list] = None,
         mlca: MLCA | None = None,
+        metadata: pd.DataFrame | None = None,
     ) -> pd.DataFrame:
         """Join a dataframe that has keys on the index with metadata.
 
@@ -553,8 +511,11 @@ class Contributions(object):
             df.index.names = ["database", "code"]
 
         # get metadata for rows
-        keys = [k for k in df.index if k in metadata.keys]
-        meta = metadata.get_metadata(keys, x_fields).astype(object)
+        metadata = _contribution_metadata() if metadata is None else metadata
+        keys = [key for key in df.index if key in metadata.index]
+        meta = metadata.loc[keys].astype(object)
+        if x_fields is not None:
+            meta = meta.reindex(columns=x_fields)
         if x_fields is None:
             meta = cls._apply_reference_flow_columns(meta, keys)
 
@@ -570,7 +531,7 @@ class Contributions(object):
                 logger.error(
                     "Could not put 'Total', 'Rest (+)' and 'Rest (-)' on positions 0, 1 and 2 in the dataframe."
                 )
-        joined.index = [_index_label(mlca, k, x_fields) for k in joined.index]
+        joined.index = [_index_label(mlca, k, x_fields, metadata) for k in joined.index]
         return joined
 
     def get_labelled_contribution_dict(
@@ -602,14 +563,10 @@ class Contributions(object):
         # replace all 0 values with NaN and drop all rows with only NaNs
         df = df.replace(0, np.nan)
 
-        # sort on mean square of a row (avoid a temporary column)
-        df_bot = deepcopy(df.iloc[3:, :])
-        func = lambda row: np.nanmean(np.square(row))
-        if len(df_bot) > 1:
-            numeric = df_bot.select_dtypes(include=np.number)
-            if not numeric.columns.empty:
-                sort_order = numeric.apply(func, axis=1).sort_values(ascending=False).index
-                df_bot = df_bot.loc[sort_order]
+        df_bot = df.iloc[3:, :]
+        numeric = df_bot.select_dtypes(include=np.number)
+        if len(df_bot) > 1 and not numeric.columns.empty:
+            df_bot = df_bot.iloc[contribution_row_order(numeric.to_numpy(dtype=float, na_value=np.nan))]
 
         df = pd.concat([df.iloc[:3, :], df_bot], axis=0)
         df.dropna(how="all", inplace=True)
@@ -620,6 +577,7 @@ class Contributions(object):
                 x_fields=x_fields,
                 special_keys=special_keys,
                 mlca=self.mlca,
+                metadata=self.metadata,
             )
         else:
             df.columns = list(df.columns)
@@ -669,7 +627,7 @@ class Contributions(object):
         ]
 
         data = pd.merge(
-            metadata.dataframe[fields], data, right_index=True, left_on="id", how="right"
+            self.metadata[fields], data, right_index=True, left_on="id", how="right"
         )
         data.reset_index(inplace=True, drop=True)
 
@@ -696,7 +654,7 @@ class Contributions(object):
         rows = []
         for i, fu in enumerate(self.mlca.func_units):
             key = next(iter(fu))
-            meta = metadata.get_metadata([key], self.act_fields)
+            meta = self.metadata.reindex(index=[key], columns=self.act_fields)
             meta = self._apply_reference_flow_columns(meta, [key]).iloc[0]
             row = {col: meta[col] for col in self.act_fields if col in meta.index}
             row["amount"] = next(iter(fu.values()))
@@ -784,7 +742,7 @@ class Contributions(object):
         df = pd.DataFrame(contributions).T
         columns = list(range(contributions.shape[0]))
         df.index = rev_index.values()
-        meta = metadata.dataframe.loc[metadata.dataframe["id"].isin(keys), fields + ["id"]]
+        meta = self.metadata.loc[self.metadata["id"].isin(keys), fields + ["id"]]
 
         joined = meta.merge(df, left_on="id", right_index=True, how="left")
         joined.reset_index(inplace=True, drop=True)

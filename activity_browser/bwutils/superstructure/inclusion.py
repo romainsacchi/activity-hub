@@ -66,18 +66,18 @@ def derive_file_flags(
     included: Sequence[str], axes: Axes, mode: str
 ) -> list[list[bool]]:
     included_set = set(included)
-    if mode == MODE_ADDITION:
+    if mode == MODE_ADDITION or len(axes) <= 1:
         return [[name in included_set for name in names] for names in axes]
 
-    n = len(axes)
-    flags: list[list[bool]] = []
-    for i, names in enumerate(axes):
-        used = set()
-        for combo in included_set:
-            parts = split_combination(combo, n)
-            used.add(parts[i])
-        flags.append([name in used for name in names])
-    return flags
+    if any(SCENARIO_NAME_JOIN in name for names in axes for name in names):
+        combinations = (parts for parts in itertools.product(*axes) if join_parts(parts) in included_set)
+    else:
+        combinations = (split_combination(combo, len(axes)) for combo in included_set)
+    used = [set() for _ in axes]
+    for parts in combinations:
+        for names, part in zip(used, parts):
+            names.add(part)
+    return [[name in selected for name in names] for names, selected in zip(axes, used)]
 
 
 def uncheck_name(
@@ -86,12 +86,9 @@ def uncheck_name(
     if mode == MODE_ADDITION:
         result = [n for n in included if n != name]
     else:
-        n = len(axes)
-        result = [
-            combo
-            for combo in included
-            if split_combination(combo, n)[file_index] != name
-        ]
+        matching_axes = [[name] if index == file_index else names for index, names in enumerate(axes)]
+        matching = set(product_universe(matching_axes))
+        result = [combo for combo in included if combo not in matching]
     return order_included(result, axes, mode)
 
 

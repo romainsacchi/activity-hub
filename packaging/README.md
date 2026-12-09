@@ -6,7 +6,7 @@ In-repo build inputs for shipping Activity Browser. Install channels (**pip**, *
 |---|---|
 | [`conda/`](conda/) | Conda-build recipe (`meta.yaml`) used by deploy CI / `lca` channel builds |
 | `windows/`, `macos/`, `linux/` | Stand-alone installer / DMG / AppImage scripts |
-| `smoke-standalone.sh`, `export-dependencies.sh` | Stand-alone CI helpers |
+| `smoke-standalone.sh`, `smoke-web.py`, `export-dependencies.sh` | Stand-alone CI helpers |
 
 The public **conda-forge** recipe remains in the [activity-browser-feedstock](https://github.com/conda-forge/activity-browser-feedstock). There is no root `recipe/` stub — use `packaging/conda/`.
 
@@ -81,7 +81,7 @@ Public entry point: [Releases](https://github.com/LCA-ActivityBrowser/activity-b
 PyInstaller’s entry script is [`run-activity-browser.py`](../run-activity-browser.py).
 On Windows, `multiprocessing.Pool` spawns child processes that re-exec that script.
 The entry’s `if __name__ == "__main__"` block must call `multiprocessing.freeze_support()`
-before starting the GUI. See also `activity_browser.run_activity_browser()`.
+before starting the web service. See also `activity_browser.run_activity_browser()`.
 
 ## macOS console / LSBackgroundOnly
 
@@ -90,29 +90,31 @@ false in the bundle plist). `console=True` makes PyInstaller mark the `.app` as
 background-only; Finder then opens Terminal/bash after the splash. Build Executable
 CI asserts the built plist is not `LSBackgroundOnly=true`.
 
-## macOS Qt WebEngine support
+## Browser launcher
 
-Creating a `QWebEnginePage` aborts if `Helpers` (QtWebEngineProcess) or
-`Resources` (`icudtl.dat` / `.pak`) are missing from
-`QtWebEngineCore.framework`. The spec copies both into the `.app` after BUNDLE;
-CI checks they are present.
+The installed launcher opens the local service in the system's default browser. PyInstaller excludes optional Qt bindings from the standalone bundle.
 
 ## Linux AppImage glibc baseline
 
 Build on **`ubuntu-22.04`** (glibc **2.35**) so the AppImage runs on current
-LTS desktops. `ubuntu-latest` can bundle host libs that need a newer glibc and
-fail elsewhere as `QtBindingsNotFoundError` (#1818).
+LTS desktops. Builds on `ubuntu-latest` can bundle host libraries that require a newer glibc.
+The Linux release workflow checks the versioned glibc requirements of the frozen payload
+and the AppImage launcher against that baseline. To run the payload check locally,
+use `python packaging/linux/check-glibc.py dist/activity-browser` on Linux with `readelf` installed.
 
 ## Smoke launch (CI)
 
-After packaging, Build Executable runs [`smoke-standalone.sh`](smoke-standalone.sh):
-silent-install the Windows `.exe` (or launch the macOS `.app` binary / Linux
-AppImage), start under `QT_QPA_PLATFORM=offscreen` with
-`AB_SKIP_SETTINGS_ON_STARTUP` / `--no-checks`, and fail if the process exits in
-the first ~90s or if the console line `Activity Hub version:` does not
-exactly match `AB_VERSION` (the `{PyPI}-stand-alone` stamp). This catches
-splash-then-crash failures and wrong version stamps; it does not cover
-Gatekeeper / SmartScreen Finder UX.
+After packaging, Build Executable runs [`smoke-standalone.sh`](smoke-standalone.sh). It silently installs the Windows `.exe` and uses the built app binary on macOS and the AppImage on Linux. The Chromium check opens an existing fixture Project, edits an exchange by keyboard, verifies the LCA score and Inventory workbook, copies the Sankey PNG, and tests Brightway backup and package round trips. It also verifies local service reuse and clean shutdown. Results are written to `dist/smoke-web.log`.
+
+The same Chromium check opens all six live workspace pages and both demonstrations. It verifies that edges and TRAILS receive the selected reference flow, that the Premise demonstration transfers the chosen years into TRAILS, and that the CLIC demonstration reopens a staged dataset from Project outputs. Live catalogue access and scientific runtime checks use separate fixtures or authorized accounts.
+
+Set `AB_TEST_TRAILS_PACKAGE` and `AB_TEST_PATHWAYS_PACKAGE` to the local scenario ZIP fixtures to exercise both live package handoffs. The smoke opens each package in the other workspace, follows the compatible-workspace link, reloads, runs the assessment, and reopens the saved result.
+
+With both fixture paths set, run `smoke-web.py` with `--visual-refresh` to check the dense Project in light and dark at 1400 × 890 and 864 × 760. Use `--browser firefox` or `--browser webkit` to select the corresponding Playwright engine, and `--evidence DIR` to save screenshots. Install the selected engine with Playwright before running the check.
+
+The Chromium check uses the default command with automatic browser opening suppressed, and verifies the build's `AB_VERSION` when supplied. The operating system's default browser launch, Gatekeeper, and SmartScreen are manual platform checks.
+
+The smoke runner uses a fresh application data directory on macOS and Linux. Set `AB_TEST_ISOLATED_APPDATA=1` to also exercise saving a local Project template and separate Inputs and Outputs column preferences. When invoking the browser checks separately from the runner, give the launcher a disposable application data directory before enabling these checks. The service tests cover both with isolated fixtures by default. If a browser check fails, the runner requests a normal service shutdown and can stop the launcher and its process group on macOS and Linux.
 
 ## Fast sparse solver
 
@@ -127,6 +129,8 @@ AB uses Brightway’s `bw2calc`, which prefers **pypardiso** (Intel MKL) on x86_
 The PyInstaller spec bundles the matching native libs into the onedir / `.app` tree.
 Win/Linux stay on `uv` because MKL wheels are straightforward there; Mac uses micromamba
 because `scikit-umfpack` is sdist-only on PyPI. See ADR-0016.
+
+The Apple Silicon installer also bundles SHRECC. Build Executable uses `macos/build-shrecc-wheel.py` to build the Apple Silicon wheel from the checksum-verified upstream source and installs it in the same environment as Activity Hub. The wheel carries a local version so saved runs identify the build. See ADR-0020.
 
 ## Layout
 

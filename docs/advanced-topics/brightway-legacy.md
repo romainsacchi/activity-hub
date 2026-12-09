@@ -17,3 +17,9 @@ When opening a Brightway Legacy project in Activity Browser 3, a warning bar wil
 
 {: .warning }
 > Migrating a project is a one-way operation. Once you have migrated a project, you cannot go back to the Brightway Legacy format. It is recommended to make a backup or copy of your Brightway Legacy projects before migrating them.
+
+### Migrate in the browser preview
+
+Select your Legacy Project from the **Project** menu and open **Manage Projects**. Choose **Start Project backup**, then save the completed archive with **Download Project backup** in **Jobs**. Return to **Manage Projects**, select **Migrate active Project**, and confirm. When the migration finishes, open **Calculation setups** and run an existing setup.
+
+To recover the original Legacy Project, choose the downloaded archive under **Brightway Project backup** and select **Prepare backup restore**. Open **Review Project restore** in **Jobs** when it is ready, enter an unused Project name, and select **Restore Project**.

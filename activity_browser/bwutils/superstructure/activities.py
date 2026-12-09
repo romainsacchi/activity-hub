@@ -4,56 +4,7 @@ import pandas as pd
 import bw2data as bd
 from bw2data.backends import ActivityDataset
 
-
-FROM_ACT = pd.Index(
-    ["from activity name", "from reference product", "from location", "from database"]
-)
-TO_ACT = pd.Index(
-    [
-        "to activity name",
-        "to reference product",
-        "to location",
-        "to database",
-    ]
-)
-FROM_BIOS = pd.Index(["from activity name", "from categories", "from database"])
-TO_BIOS = pd.Index(["to activity name", "to categories", "to database"])
-FROM_ALL = pd.Index(
-    [
-        "from activity name",
-        "from reference product",
-        "from location",
-        "from categories",
-        "from database",
-        "from key",
-    ]
-)
-TO_ALL = pd.Index(
-    [
-        "to activity name",
-        "to reference product",
-        "to location",
-        "to categories",
-        "to database",
-        "to key",
-    ]
-)
-
-
-def process_ad_namedtuple(row) -> tuple:
-    """Take a given ActivityDataset namedtuple and return two hashable tuples.
-
-    Allows for matching on name/product/location
-    """
-    match = (row.name, row.product, row.location)
-    key = (row.database, row.code)
-    return match, key
-
-
-def process_ad_flow(row) -> tuple:
-    match = (row.name, row.data.get("categories", None))
-    key = (row.database, row.code)
-    return match, key
+from activity_browser.bwutils.commontasks import biosphere_node_types
 
 
 def construct_ad_data(row) -> tuple:
@@ -62,7 +13,7 @@ def construct_ad_data(row) -> tuple:
     Used to fill out missing information in the superstructure.
     """
     key = (row.database, row.code)
-    if row.type == "process":
+    if row.type not in biosphere_node_types():
         data = (row.name, row.product, row.location, np.nan, row.database)
     elif "categories" in row.data:
         data = (row.name, np.nan, np.nan, row.data["categories"], row.database)
@@ -99,78 +50,42 @@ def data_from_index(index: tuple) -> dict:
     }
 
 
-def get_relevant_activities(df: pd.DataFrame, part: str = "from") -> dict:
-    """Build a dictionary of (name, product, location) -> (database, key) pairs."""
-    select = FROM_ACT if part == "from" else TO_ACT
-    sub = df.loc[:, select]
-    sub = sub[sub.iloc[:, 3] != bd.config.biosphere]  # Exclude biosphere exchanges
-    if sub.empty:
-        return {}
-
-    names, products, locations, dbs = list(map(set, sub.iloc[:, 0:4].values.T))
-    #    names, products, locations, dbs = sub.iloc[:, 0:4].apply(set, axis=0)
-    query = (
-        ActivityDataset.select(
-            ActivityDataset.name,
-            ActivityDataset.product,
-            ActivityDataset.location,
-            ActivityDataset.database,
-            ActivityDataset.code,
-        )
-        .where(
-            (ActivityDataset.name.in_(names))
-            & (ActivityDataset.product.in_(products))
-            & (ActivityDataset.location.in_(locations))
-            & (ActivityDataset.database.in_(dbs))
-        )
-        .namedtuples()
-    )
-    activities = dict(map(process_ad_namedtuple, query.iterator()))
-    return activities
-
-
-def get_relevant_flows(df: pd.DataFrame, part: str = "from") -> dict:
-    """Determines if all activities from the given 'from' or 'to' chunk"""
-    select = FROM_BIOS if part == "from" else TO_BIOS
-    sub = df.loc[:, select]
-    sub = sub[sub.iloc[:, 2] == bd.config.biosphere]  # Use only biosphere exchanges
-    if sub.empty:
-        return {}
-
-    names, categories, dbs = list(map(set, sub.iloc[:, 0:3].values.T))
-    #    names, categories, dbs = sub.iloc[:, 0:3].apply(set, axis=0)
-    query = (
-        ActivityDataset.select(
-            ActivityDataset.name,
-            ActivityDataset.data,
-            ActivityDataset.database,
-            ActivityDataset.code,
-        )
-        .where((ActivityDataset.name.in_(names)) & (ActivityDataset.database.in_(dbs)))
-        .namedtuples()
-    )
-    flows = dict(map(process_ad_flow, query.iterator()))
-    return flows
-
-
-def match_fields_for_key(df: pd.DataFrame, matchbook: dict) -> pd.Series:
-    def build_match(row):
-        if row.iat[4] == bd.config.biosphere:
-            match = (row.iat[0], row.iat[3])
-        else:
-            match = (row.iat[0], row.iat[1], row.iat[2])
-        return matchbook.get(match, np.nan)
-
-    return df.apply(build_match, axis=1)
-
-
 def fill_df_keys_with_fields(df: pd.DataFrame) -> pd.DataFrame:
-    matches = get_relevant_flows(df, "from")
-    matches.update(get_relevant_activities(df, "from"))
-    df["from key"] = match_fields_for_key(df.loc[:, FROM_ALL], matches)
-    matches = get_relevant_flows(df, "to")
-    matches.update(get_relevant_activities(df, "to"))
-    df["to key"] = match_fields_for_key(df.loc[:, TO_ALL], matches)
+    """Fill missing keys using unique metadata matches within the listed database."""
+    elementary_types = biosphere_node_types()
+    for side in ("from", "to"):
+        key = f"{side} key"
+        missing = df[key].isna()
+        if not missing.any():
+            continue
+        names = f"{side} activity name"
+        databases = f"{side} database"
+        matches = {}
+        for database, entries in df.loc[missing].groupby(databases):
+            labels = entries[names].dropna().unique().tolist()
+            for start in range(0, len(labels), 800):
+                query = (ActivityDataset.select().where(
+                    (ActivityDataset.database == database) & (ActivityDataset.name.in_(labels[start:start + 800]))
+                ).namedtuples())
+                for item in query.iterator():
+                    if item.type in elementary_types:
+                        metadata = (database, item.name, tuple(item.data.get("categories") or ()))
+                    else:
+                        metadata = (database, item.name, item.product, item.location)
+                    matches[metadata] = None if metadata in matches else (database, item.code)
+
+        def match(row):
+            categories = row[f"{side} categories"]
+            if isinstance(categories, (tuple, list)) or (side == "from" and row["flow type"] == "biosphere"):
+                categories = tuple(categories) if isinstance(categories, (tuple, list)) else ()
+                fields = (row[databases], row[names], categories)
+            else:
+                product, location = row[f"{side} reference product"], row[f"{side} location"]
+                fields = (row[databases], row[names], product if pd.notna(product) else None, location if pd.notna(location) else None)
+            return matches.get(fields) or np.nan
+
+        df[key] = df[key].astype(object)
+        df.loc[missing, key] = df.loc[missing].apply(match, axis=1)
     return df
 
 

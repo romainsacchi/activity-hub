@@ -1,12 +1,14 @@
 import copy
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import bw2data as bd
 import bw2data.signals as bw_signals
 import blinker
 
 from activity_browser.bwutils.filesystem import get_project_ab_path, get_appdata_path
+from activity_browser.bwutils.plot_palette import DEFAULT_PLOT_PALETTE
 
 defaults = {
     "startup": {
@@ -18,9 +20,10 @@ defaults = {
     },
     "appearance": {
         "theme": "default",
-        "pane_tab_position": "bottom",
+        "pane_tab_position": "top",
         "database_products_as_cards": False,
-        "plot_palette": "tab20",
+        "plot_palette": DEFAULT_PLOT_PALETTE,
+        "flow_columns": {},
     },
     "metadatastore": {
         "caching_enabled": True,
@@ -86,12 +89,30 @@ class Settings:
             raise KeyError("Subkey must be 'global' or 'project'")
     
     def save(self):
-        global_path = get_appdata_path() / "settings.json"
-        json.dump(self.global_config, open(global_path, "w"), indent=4)
+        self._write_global_settings()
 
         project_path = get_project_ab_path() / "settings.json"
         json.dump(self.project_config, open(project_path, "w"), indent=4)
 
+        self.changed.send()
+
+    def _write_global_settings(self):
+        path = get_appdata_path() / "settings.json"
+        with NamedTemporaryFile(dir=path.parent, encoding="utf-8", mode="w", delete=False) as stream:
+            temporary = Path(stream.name)
+            try:
+                json.dump(self.global_config, stream, indent=4)
+            except BaseException:
+                stream.close()
+                temporary.unlink(missing_ok=True)
+                raise
+        try:
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def save_global(self):
+        self._write_global_settings()
         self.changed.send()
     
     def load_global_settings(self):

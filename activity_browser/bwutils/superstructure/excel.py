@@ -48,9 +48,13 @@ def get_sheet_names(document_path: Union[str, Path]) -> List[str]:
     try:
         with Path(document_path).open("rb") as f:
             wb = openpyxl.load_workbook(filename=f, read_only=True)
-            return wb.sheetnames
+            try:
+                return wb.sheetnames
+            finally:
+                wb.close()
     except UnicodeDecodeError as e:
         logger.error("Given document uses an unknown encoding: {}".format(e))
+        return []
 
 
 def valid_cols(name: str) -> bool:

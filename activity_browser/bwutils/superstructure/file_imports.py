@@ -220,15 +220,14 @@ class ABCSVImporter(ABFileImporter):
             separator = kwargs["separator"]
         else:
             separator = ";"
-        with Path(path).open("rb") as f:
-            df = pd.read_csv(
-                f,
-                compression="infer",
-                sep=separator,
-                index_col=False,
-                comment="#",
-                usecols=valid_cols,
-            )
+        df = pd.read_csv(
+            Path(path),
+            compression="infer",
+            sep=separator,
+            index_col=False,
+            comment="#",
+            usecols=valid_cols,
+        )
         # Convert after reading, as the Excel reader does: pandas converters see
         # empty cells as "" instead of NaN, so keys left empty on purpose would
         # never be looked up. Categories must be tuples to match biosphere flows.

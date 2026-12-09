@@ -17,13 +17,6 @@ def test_spec_disables_console_on_darwin():
     assert '"LSBackgroundOnly": False' in source
 
 
-def test_spec_copies_qtwebengine_support():
-    """Welcome/WebEngine abort without QtWebEngineProcess + Resources."""
-    source = SPEC.read_text(encoding="utf-8")
-    assert "PySide6.QtWebEngineWidgets" in source
-    assert "_copy_macos_qtwebengine_support" in source
-
-
 def test_macos_info_plist_rejects_lsbackgroundonly_true():
     """Red check against a released/bundled Info.plist when provided.
 

@@ -1,13 +1,9 @@
 ---
-description: Conventions for activity_browser/ui — app-agnostic Qt components
-globs: activity_browser/ui/**
+description: Activity Hub browser interface
+globs: activity_browser/web/assets/**
 alwaysApply: false
 ---
 
-# ui/ conventions
-
-- Keep widgets reusable and **decoupled from `app` singletons** (no `app.signals` / `app.settings` / `app.metadata` dependencies here).
-- Import Qt via `qtpy` (`QtWidgets`, `QtCore`, `QtGui`, `Signal`, `Slot`).
-- Prefer abstract bases in `ui/widgets/` (`AbstractPage`, `AbstractPane`, etc.) when adding page/pane-shaped widgets.
-- Emit signals for state changes rather than reaching into application orchestration.
-- Application-specific wiring belongs in `activity_browser/app/`, not here.
+- Follow existing controls, keyboard interactions, and focus handling.
+- Keep workspace state scoped to the owning workspace and respect Project changes.
+- Use existing request and result helpers to keep UI and service behavior consistent.

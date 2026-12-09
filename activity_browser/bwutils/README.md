@@ -12,12 +12,12 @@ This module provides a collection of generic methods and utilities that wrap and
 - **`graph_explorer/`** - Activity Details Graph explorer (technosphere expand/collapse). See `graph_explorer/README.md` and ADR-0009. Distinct from `graph_traversal/` (Tree/Sankey impact).
 - **`graph_traversal/`** - Tree and Sankey graph helpers (visit engine, tree flatten, unique-process Sankey, partition plots). See `graph_traversal/README.md` and ADR-0008.
 - **`io/`** - Import/export operations for data interchange
-- **`metadata/`** - Metadata loading and caching for quick access
 - **`searchengine/`** - Fuzzy search functionality for dataframes
 - **`superstructure/`** - Superstructure scenario analysis tools (includes ``scenario_overlay`` for matrix overlays shared with Monte Carlo)
 
 ## Key Files
 
+- **`activity_metadata.py`** - Activity labels and table metadata
 - **`lca_inputs.py`** - Process→product demand mapping for `functional_sqlite` (Tree/Sankey). Stopgap until this lives in bw_functional (see ADR-0001 Future work)
 - **`commontasks.py`** - Common Brightway2 operations (database management, activity operations)
 - **`errors.py`** - Custom exception classes for Brightway2 operations
@@ -42,7 +42,7 @@ The bwutils module serves as an abstraction layer between the Activity Browser U
 1. **Consistency** - Standardized interfaces for common operations
 2. **Error Handling** - Graceful handling of Brightway2 exceptions
 3. **Extensions** - Additional functionality not provided by Brightway2
-4. **Integration** - Bridging between Qt UI and Brightway2 data structures
+4. **Integration** - Supporting the web service with Brightway data and calculations
 
 ## Usage Pattern
 

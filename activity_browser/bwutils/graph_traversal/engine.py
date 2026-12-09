@@ -18,6 +18,48 @@ import pandas as pd
 NodeId = int  # unique_id of a traversal Node
 
 
+class StoppableTraversal:
+    """Let Brightway finish the current visit before returning the accumulated graph."""
+
+    def __init__(self, *args, should_continue=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._should_continue = should_continue
+
+    @property
+    def exceeded_calculation_count(self):
+        return super().exceeded_calculation_count or (
+            self._should_continue is not None and not self._should_continue()
+        )
+
+
+def traversal_settings(lca, **options):
+    """Keep a one-process PARDISO solution two-dimensional during traversal."""
+    from bw_graph_tools.graph_traversal import GraphTraversalSettings
+
+    settings = GraphTraversalSettings(**options)
+    if (lca.technosphere_matrix.shape != (1, 1) or not hasattr(settings, "caching_solver")
+            or settings.caching_solver is not None):
+        return settings
+
+    from bw2calc import PYPARDISO, spsolve
+
+    if not PYPARDISO:
+        return settings
+
+    import numpy as np
+    from bw_graph_tools.graph_traversal.utils import CachingSolver
+
+    class OneProcessSolver(CachingSolver):
+        def _unit_scores_pardiso(self, indices):
+            # PARDISO squeezes a 1 × 1 solution to a scalar.
+            demand = np.ones((1, len(indices)))
+            supply = np.asarray(spsolve(self.lca.technosphere_matrix, demand)).reshape(demand.shape)
+            return self.score_row @ supply
+
+    settings.caching_solver = OneProcessSolver(lca)
+    return settings
+
+
 @contextmanager
 def suppress_graph_traversal_warnings():
     """Silence bw_graph_tools coverage ``UserWarning``s (coverage is shown in the UI)."""

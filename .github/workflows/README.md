@@ -71,13 +71,11 @@ maintainer guide (fork workflow, local merges, and release steps).
 ### Steps
 1. Checkout code (`actions/checkout@v4`)
 2. Set up Python for the specified version (`actions/setup-python@v5`)
-3. Install Qt libraries on Linux (`tlambert03/setup-qt-libs@v1`)
-4. Upgrade pip, setuptools, and wheel
-5. Install package with testing dependencies: `pip install .[testing]`
-6. Run pytest: `pytest -q --no-cov -o log_cli=false --durations=25`
+3. Upgrade pip, setuptools, and wheel
+4. Install package with testing dependencies: `pip install .[testing]`
+5. Run the local web and scientific regression suite: `pytest -q --no-cov -o log_cli=false --durations=25`
 
 ### Environment
-- Sets `QT_QPA_PLATFORM=offscreen` for headless GUI testing
 - Uses `fail-fast: false` to run all combinations even if some fail
 
 ### Schedule vs manual dispatch
@@ -182,9 +180,7 @@ with branch **`dev`**. Merges do not publish a stand-alone release.
 - **Linux** (`ubuntu-22.04`, glibc 2.35 baseline) → AppImage (`linux-x86_64`)
 - **macOS** (`macos-latest`, Apple Silicon) → unsigned DMG (`macos-arm64`)
 
-Win/Linux freeze via **uv**; macOS freeze via **micromamba**. After packaging, each OS job
-smoke-launches the stand-alone under offscreen Qt (`packaging/smoke-standalone.sh`) and fails
-if the process dies during startup. Artifacts use `actions/upload-artifact@v4`.
+Windows and Linux freeze via **uv**. macOS freezes via **micromamba**. After packaging, each OS job exercises the default launcher in Chromium using an existing Brightway Project. It checks the version stamp, Results, file interchange, separate workspace pages, representative handoffs, and clean shutdown. The Windows check runs from the Inno Setup installation. The job uploads its smoke log with `actions/upload-artifact@v4`.
 
 ### Publishing
 Use **Release Stand-alone** (below).

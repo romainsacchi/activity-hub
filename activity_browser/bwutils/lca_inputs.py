@@ -15,7 +15,7 @@ from typing import Any
 
 
 def _as_node(key):
-    from activity_browser.mod import bw2data as bd
+    import bw2data as bd
 
     if hasattr(key, "id") and hasattr(key, "get"):
         return key
@@ -60,7 +60,7 @@ def prepared_lca_inputs(demand: dict, method: tuple | None = None, **kwargs: Any
     dictionary. Always use the returned demand for ``LCA(...)`` and
     ``LCA.redo_lci`` — never pass process ids to ``redo_lci``.
     """
-    from activity_browser.mod import bw2data as bd
+    import bw2data as bd
 
     return bd.prepare_lca_inputs(
         demand=demand_as_product_ids(demand),

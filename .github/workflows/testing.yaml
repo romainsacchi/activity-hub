@@ -17,8 +17,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-15, macos-latest]
         py-version: ["3.11", "3.12", "3.13", "3.14"]
-    env:
-      QT_QPA_PLATFORM: 'offscreen'
     steps:
       - uses: actions/checkout@v4
 
@@ -26,10 +24,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.py-version }}
-
-      - name: Install linux dependencies
-        if: ${{ matrix.os == 'ubuntu-latest' }}
-        uses: tlambert03/setup-qt-libs@v1
 
       - name: Update pip & install testing pkgs
         run: |
@@ -45,8 +39,6 @@ jobs:
 
   tests-pandas2:
     runs-on: ubuntu-latest
-    env:
-      QT_QPA_PLATFORM: 'offscreen'
     steps:
       - uses: actions/checkout@v4
 
@@ -54,9 +46,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install linux dependencies
-        uses: tlambert03/setup-qt-libs@v1
 
       - name: Update pip & install testing pkgs
         run: |

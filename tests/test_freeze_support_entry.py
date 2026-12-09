@@ -1,8 +1,6 @@
-"""Frozen Windows builds must divert multiprocessing workers before the GUI."""
+"""The standalone entry diverts multiprocessing workers before starting the browser service."""
 
 from pathlib import Path
-from types import SimpleNamespace
-
 import activity_browser
 
 
@@ -10,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 ENTRY_SCRIPT = REPO_ROOT / "run-activity-browser.py"
 
 
-def test_pyinstaller_entry_calls_freeze_support_before_gui():
+def test_pyinstaller_entry_calls_freeze_support_before_browser_service():
     """PyInstaller Analysis entry is run-activity-browser.py (pyinstaller.spec).
 
     Without freeze_support in that script's __main__ block, Windows Pool
@@ -36,23 +34,10 @@ def test_run_activity_browser_calls_freeze_support(monkeypatch):
         lambda: calls.append("freeze"),
     )
 
-    import activity_browser.__main__ as ab_main_mod
+    from activity_browser.web import launch
 
-    monkeypatch.setattr(
-        ab_main_mod,
-        "run_activity_browser",
-        lambda: calls.append("run"),
-    )
+    monkeypatch.setattr("sys.argv", ["activity-hub", "--no-browser"])
+    monkeypatch.setattr(launch, "main", lambda args: calls.append(("run", args)))
 
     activity_browser.run_activity_browser()
-    assert calls == ["freeze", "run"]
-
-
-def test_safe_unlink_cache_ignores_permission_error():
-    from activity_browser.bwutils.metadata.loader import MDSLoader
-
-    def _boom(*, missing_ok=False):
-        raise PermissionError(32, "in use", "metadatastore_cache.pkl")
-
-    cache_path = SimpleNamespace(unlink=_boom)
-    MDSLoader._safe_unlink_cache(cache_path)
+    assert calls == ["freeze", ("run", ["--no-browser"])]

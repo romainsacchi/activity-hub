@@ -1,7 +1,10 @@
 """Scientific operations executed in the selected specialist runtime."""
 
+import csv
 import json
 import os
+from contextlib import contextmanager
+from importlib.metadata import version
 from pathlib import Path
 
 from .workspace_packages import inspect_package
@@ -9,12 +12,13 @@ from .workspace_packages import inspect_package
 
 def _stage_databases(names):
     import bw2data as bd
-    from bw2io import BW2Package
+
+    from .importers import ABPackage
 
     files = []
     for index, name in enumerate(names):
         database = bd.Database(name)
-        filename = BW2Package.export_obj(database, filename=f"inventory-{index + 1}", folder=str(Path.cwd()))
+        filename = ABPackage.unrestricted_export(database, Path.cwd() / f"inventory-{index + 1}.bw2package")
         files.append({"name": name, "file": str(filename), "activities": len(database)})
     return {"databases": files}
 
@@ -33,6 +37,8 @@ def _premise(config):
     source, biosphere = config["source"], config["biosphere"]
     _selected_project_databases([source, biosphere])
     scenario = {"model": config["model"], "pathway": config["pathway"]}
+    if folder := config.get("iam_folder"):
+        scenario["filepath"] = folder
     options = {
         "source_type": "brightway", "source_db": source,
         "source_version": config["source_version"], "biosphere_name": biosphere,
@@ -84,6 +90,7 @@ def _package(config):
         if config["operation"] == "inspect":
             return {"summary": info, "methods": get_lcia_method_names(config["ecoinvent_version"])}
         from datapackage import Package
+        from trails.lcia import _get_lcia_methods_filepath
 
         engine = Trails(
             Package(str(path)), ei_version=config["ecoinvent_version"],
@@ -103,19 +110,87 @@ def _package(config):
             inventory = engine.inventory.sum(dim="activity")
             impacts = impacts.sum(dim="activity")
             year = str(config["year"])
-            flows = {idx: row["name"] for idx, row in engine.biosphere_indices.get(year, {}).items()}
+            flows = engine.biosphere_indices.get(year, {})
+            selected = set(config["methods"])
+            method_data = json.loads(_get_lcia_methods_filepath(config["ecoinvent_version"]).read_text(encoding="utf-8"))
+            units = {name: item.get("unit") for item in method_data if (name := " - ".join(item["name"])) in selected}
+            inventory_table = _xarray_table("Time-resolved inventory", inventory, "amount", {
+                "flow": ("elementary flow", {index: row["name"] for index, row in flows.items()}),
+            })
+            if "flow" in inventory_table["columns"]:
+                column = inventory_table["columns"].index("flow")
+                inventory_table["columns"].insert(column + 2, "unit")
+                for row in inventory_table["rows"]:
+                    row.insert(column + 2, flows.get(row[column], {}).get("unit"))
             return {
                 "tables": [
                     _xarray_table("Time-resolved impacts", impacts, "impact"),
-                    _xarray_table("Time-resolved inventory", inventory, "amount", {
-                        "flow": ("elementary flow", flows),
-                    }),
+                    inventory_table,
                 ],
-                "assessed": config["provider"], "reference": config.get("reference", ""),
+                "assessed": config["provider"], "reference": config.get("reference", ""), "units": units,
             }
         finally:
             engine.close()
 
+    with _pathways_catalogue(config["ecoinvent_version"]) as legacy:
+        return _pathways(config, path, info, legacy)
+
+
+@contextmanager
+def _pathways_catalogue(release):
+    import pathways
+
+    runtime_version = getattr(pathways, "__version__", None) or version("pathways")
+    if runtime_version not in ((1, 0, 3), "1.0.3"):
+        yield False
+        return
+
+    from pathways import lcia
+
+    original = lcia.LCIA_METHODS_EI310, lcia.LCIA_METHODS_EI311
+    # Pathways 1.0.3 inverts these file selections and uses the default version
+    # when validating and characterizing results. Use one catalogue throughout
+    # this isolated worker call. The 3.10.1 update changed inventories only.
+    catalogues = {"3.10": original[0], "3.10.1": original[0], "3.11": original[1]}
+    if release not in catalogues:
+        raise ValueError("Pathways 1.0.3 includes impact categories for ecoinvent 3.10, 3.10.1 and 3.11.")
+    lcia.LCIA_METHODS_EI310 = lcia.LCIA_METHODS_EI311 = catalogues[release]
+    try:
+        yield True
+    finally:
+        lcia.LCIA_METHODS_EI310, lcia.LCIA_METHODS_EI311 = original
+
+
+def _legacy_pathways_matrices(filepaths):
+    """Give the static Pathways 1.0.3 reader the original matrix columns."""
+    resolved = []
+    for filename in filepaths:
+        source = Path(filename).resolve()
+        with source.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.reader(stream, delimiter=";")
+            header = next(rows, [])
+            index_header = source.name.endswith("_matrix_index.csv") and header[:1] == ["name"] and header[-1:] == ["index"]
+            temporal_columns = header[10:12] == ["flip", "temporal_distribution"]
+            if not (index_header or temporal_columns):
+                resolved.append(filename)
+                continue
+            # Keep the model, pathway and year directory names used by Pathways
+            # to locate each matrix. The original input package stays intact.
+            relative = Path(*source.parts[1:][-4:])
+            target = Path.cwd() / "pathways-legacy-matrices" / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("w", encoding="utf-8", newline="") as output:
+                writer = csv.writer(output, delimiter=";")
+                if temporal_columns:
+                    writer.writerow(header[:11])
+                    writer.writerows(row[:11] for row in rows)
+                else:
+                    writer.writerows(rows)
+            resolved.append(str(target))
+    return resolved
+
+
+def _pathways(config, path, info, legacy):
     from pathways import Pathways
 
     engine = Pathways(str(path), ecoinvent_version=config["ecoinvent_version"], debug=False)
@@ -124,6 +199,8 @@ def _package(config):
         info["variables"] = [variable for variable in info["variables"] if variable in available]
         info["combinations"] = [row for row in info["combinations"] if row[4] in available]
         return {"summary": info, "methods": engine.lcia_methods}
+    if legacy:
+        engine.filepaths = _legacy_pathways_matrices(engine.filepaths)
     engine.calculate(
         models=config["models"], scenarios=config["pathways"], years=config["years"],
         regions=config["regions"], variables=config["variables"], methods=config["methods"],
@@ -194,4 +271,5 @@ def _shrecc(config):
             for year in assessment.years
         ],
         "units": assessment.impact_category_units,
+        "basis": "1 kWh of electricity consumed",
     }

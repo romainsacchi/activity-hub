@@ -60,3 +60,11 @@ Menu: **Impact categories → Import → From ecoinvent Excel…**
 ## Export behaviour
 
 Menu export uses the current Impact categories pane selection. If nothing is selected (or the pane cannot be resolved), you are asked whether to export all impact categories. Export also shows a progress dialog while reading methods and writing files.
+
+## Browser preview
+
+Open **Impact categories**, then **Import and export**. For bw2io imports, choose the Excel or CSV files and their metadata sidecar if present. Select the biosphere and choose **Review import**. You can edit the method name, unit, and description for each file. Review again to apply those edits and confirm the linking results before importing.
+
+When an imported category matches an existing name, use **Rename individual conflicts** to give it a new name. Use `::` between levels. Unchanged names follow the policy under **Existing names**. Review again and open **Categories to import** to check the final names and any replacements.
+
+If factors remain unmatched, choose **Download unmatched CSV** to get each factor's Impact Category, flow name, categories, and amount. You can update the source data and review again, or select **Skip unmatched factors** to import the linked factors.

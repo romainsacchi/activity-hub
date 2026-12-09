@@ -6,33 +6,30 @@ nav_order: 5
 # User Interface
 {: .fs-9 }
 
-Activity Hub opens on **Hub** in a resizable window sized to fit your display. Use the **Project** menu to open or create a Brightway project. Workspaces share that project, and a workspace can use its calculation setups as inputs. Each workspace has its own assessment settings and results. Use **Full screen** in the toolbar to expand the window and press **Esc** to return.
+Activity Hub opens in your browser. The toolbar stays visible as you scroll. Use **Project** to switch Brightway Projects, **Search Project** to find Activities, **Project outputs** to open saved work, and **Jobs** to follow a run. In a narrower window, find **Manage Projects**, **Settings**, and the other shared actions under **More**.
 
-The **Brightway project** panel on Hub shows the current project. Use **Switch project** to open another project or **Calculation setups** to open or create a setup in Activity Browser.
+The **Open views** bar keeps Activities, calculation setups, and results within reach. It starts at the top on a fresh installation. **Settings** lets you change its position, choose a **Startup view**, and select the pages and **Hub** panels shown at startup.
 
-Use the left sidebar to switch workspaces. On **Hub**, **Explore workspaces** describes what each tool does and opens it directly. **Open sample setup** starts a hands-on example that sends a reference flow from Activity Browser to edges.
-
-- **Life-cycle modelling** includes Activity Browser.
-- **Scenario modelling** includes Premise, SHRECC, and Regioinvent.
-- **Impact assessment** includes edges, Pathways, and TRAILS.
-- **Datasets** includes BrightPath and CLIC.
+Select a tool in the sidebar to open its Workspace. Select **Workspaces** to browse the tools and examples. **Sample calculation setup** starts an example that sends a reference flow from Activity Browser to edges. **Demonstrations** shows the Regioinvent and BrightPath examples.
 
 Above each workspace, **Repository** and **Documentation** open the tool’s source and guide. **Report an issue** opens the tool’s issue tracker or, for SHRECC, starts an email draft to its maintainer. Specialist workspaces use the packages installed with Activity Hub. The toolbar shows the installed version. If a workspace library is unavailable in the installation, its workspace explains the problem.
 
 Activity Hub checks installed libraries for newer releases as you browse workspaces and refreshes the active workspace’s check hourly. **Update available** opens the release information when a newer version is found. The built-in Activity Browser workspace checks Activity Hub releases, and the other workspaces check PyPI.
 
-Select **Activity Browser** to manage your databases, build calculation setups, or return to your open tabs. The active Brightway project is visible in the header across workspaces.
+Select **Activity Browser** to browse **Databases**, **Impact categories**, and **Calculation setups** beside your work. Use **Open full view** for more room or to manage the selected section. Open **Project Parameters** from the same pane. Each Workspace has its own settings and results and can use inputs from the active Project.
 
-Use **Open in edges** on a calculation setup to review its active reference flows. To start with specific rows, select them and right-click **Open in edges**. Review the quantities, choose a regionalized method, and run the assessment. Separate setup rows produce separate scores. A composite row produces one score. The exchange table reports which exchanges received a factor and shows their amounts, factors, and impacts. Use **Refresh from calculation setup** to apply later edits from the source.
+Use **Open in edges** on a calculation setup, or choose **Open row in edges** beside a specific row. To send several rows together, select them in **Reference flows** and choose **Open selected rows in edges**. Review the quantities, choose a regionalized method, and run the assessment. Separate setup rows produce separate scores. A composite row produces one score. The exchange table shows which exchanges received a factor, along with their amounts, factors, and impacts. Use **Refresh reference flows** to apply later edits from the setup.
 
-Choose **Set as hub reference flow** to display a flow in the header. To explore an example, use **Open sample setup** on Hub or **View sample** in a specialist workspace.
+Choose **Set as Hub reference flow** to display a flow in the header. Select **Sample** on a workspace card to explore an example.
 
 - **Premise** takes a project source database and biosphere plus an IAM model, pathway, and year. Review the prepared scenario and name it to publish it to Brightway. **Review and copy calculation setup** lets you inspect provider substitutions for a published scenario. Separate export actions produce TRAILS and Pathways packages.
-- **TRAILS** opens a temporal package and shows its model, pathway, and years. Choose a provider, start year, amount, and impact category. Results show impact totals by year and inventory totals by elementary flow and year. To carry the amount of a Brightway reference flow, right-click the flow in a calculation setup and choose **Open in TRAILS**, then confirm a package provider.
+- **TRAILS** opens a temporal package and shows its model, pathway, and years. Choose a provider, start year, amount, and impact category. Results show impact totals by year and inventory totals by elementary flow and year. Use **Open flow in TRAILS** on a calculation setup to carry the amount of a specific Brightway reference flow, then confirm the package provider.
 - **Pathways** opens a scenario package and lists its models, pathways, regions, years, and variables. Select the combinations and impact categories to assess. The workspace previews the selection count and can save the result as Parquet.
 - **SHRECC** uses a project background with Energy Charts or TYNDP data. Select countries, years, and a time range or consumption profile. Choose whether to include network infrastructure from the background. Calculate hourly impacts with project impact categories using a runtime with UMFPACK or PARDISO, or prepare an annual or monthly inventory to publish to Brightway.
 - **Regioinvent** previews the inputs and outputs for regionalizing a project’s ecoinvent database with BACI trade data.
 - **BrightPath** previews the conversion of a foreground inventory from Brightway Excel to SimaPro CSV, with a validation step before export.
-- **CLIC** uses the CLIC plugin package from its **Repository** link. Search published datasets, select exact versions, confirm a classic single-output ecoinvent background and biosphere, and enter a CLIC export token. Review included datasets, licences, conversion warnings, and exchange links before publishing. Resume unfinished exports from their originating project.
+- **CLIC** searches published datasets and selects exact versions for import. Choose a compatible classic single-output ecoinvent background and biosphere, then enter a CLIC export token or use a saved one. Review included datasets, licences, conversion warnings, and exchange links before publishing. Resume unfinished exports from their originating Project.
+
+In CLIC, **Remember CLIC token** saves the entered token in your system credential store. **Use saved CLIC token** also works with credentials saved by the desktop plugin. Use **Forget saved CLIC token** to remove that credential.
 
 Open **Project outputs** to review the active project's saved results, database receipts, and packages. Select a record to inspect its source and runtime version, then use **Open output**. If a saved file moves, **Relink original file** verifies its identity at the new location. Return to the originating project to publish a prepared database.

@@ -12,7 +12,6 @@ build:
   script: export VERSION="{{ ab_version }}" && {{ PYTHON }} setup.py install --single-version-externally-managed --record record.txt
   entry_points:
     - activity-hub = activity_browser:run_activity_browser
-    - activity-browser-cleanup = activity_browser.bwutils:cleanup
 
 requirements:
   build:
@@ -22,10 +21,11 @@ requirements:
     - python >=3.11, <3.15
     - arrow
     - bw2analyzer >=0.11.5
-    - bw2calc >=2.0
-    - bw2data >=4.1
+    # 2.2.1 handles the string version exposed by bw2data 4.8.
+    - bw2calc >=2.2.1
+    - bw2data >=4.8
     - bw2parameters >=1.1
-    - bw2io >=0.9.3
+    - bw2io >=0.9.17
     # 0.7+: np.in1d → np.isin (NumPy 2.4 removed in1d; breaks Tree/Sankey)
     - bw_graph_tools >=0.7
     - bw_processing >=1.0
@@ -45,15 +45,15 @@ requirements:
     - pyprind
     - networkx
     - pandas >=2.3, <4
-    # Cap below 6.12: eventDispatcher shiboken crash (Ubuntu/Py3.11 CI abort).
-    # Requires -c cmutel at install time: conda-forge pyecospold pins lxml
-    # 4.9.3, which conflicts with libxml2-16 from pyside6/qt6-webengine;
-    # cmutel::pyecospold 4.x does not.
-    - pyside6 >=6.5.0,<6.12
-    - qt6-webengine
-    - qtpy
+    - keyring >=25.6,<26
+    - peewee >=4.0.1
+    - requests >=2.32,<3
     - salib >=1.4
     - scipy >=1.10
+
+test:
+  imports:
+    - bw2calc
 
 about:
   home: https://github.com/romainsacchi/activity-hub

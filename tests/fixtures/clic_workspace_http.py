@@ -11,6 +11,12 @@ from requests import Response, Session
 VERSION = {
     "id": 42, "dataset_slug": "synthetic", "name": "Synthetic foreground",
     "semantic_version": "1.0.0", "selected_license": "CC-BY-4.0",
+    "location": "CH", "reference_product": "product", "downloads_available": True,
+    "description": "Catalogue fixture for an importable inventory.",
+}
+NONCOMMERCIAL = {
+    **VERSION, "id": 43, "name": "Non-commercial foreground",
+    "selected_license": "CC-BY-NC-4.0",
 }
 TARGET = {"family": "ecoinvent", "version": "3.12", "system_model": "cutoff"}
 PACKAGE = {
@@ -39,7 +45,14 @@ PACKAGE = {
 def _request(self, method, url, *, headers, **kwargs):
     path = urlsplit(url).path
     if path == "/api/datasets/":
-        data = {"next": None, "results": [{"latest_published_version": VERSION}]}
+        params = kwargs["params"]
+        versions = [VERSION, NONCOMMERCIAL]
+        if "location" in params:
+            versions = [version for version in versions if version["location"] == params["location"]]
+        data = {"next": None, "previous": None, "page": params["page"],
+                "results": [{"latest_published_version": version} for version in versions]}
+    elif path == "/api/versions/43/":
+        data = NONCOMMERCIAL
     else:
         assert headers == {"Authorization": "Bearer synthetic-token"}
         if (method, path) == ("POST", "/api/versions/42/brightway-json-jobs/"):

@@ -16,6 +16,50 @@ python -m pip install -e .
 activity-hub
 ```
 
+On Linux ARM64, use the checkout installation above. The Conda package's channels currently lack a compatible Brightway calculation package for that architecture.
+
+### Open Activity Hub
+
+On Apple Silicon Macs, open the standalone DMG, drag **Activity Hub** to **Applications**, and open it from Finder. The standalone build includes Python and the app's dependencies.
+
+Run `activity-hub` or open the installed **Activity Hub** application to start Activity Hub in a separate tab in your default browser. When upgrading, the app opens your configured Brightway data directory and startup Project in place. Use the **Project** menu to switch Projects.
+
+To pick up changes saved by another Brightway tool, choose **Reload Project** in **Manage Projects** or press F5. If any open Activity Hub tab has unsaved edits, Activity Hub asks before switching or reloading the Project.
+
+Select **Full screen** in the toolbar to give the current view more room. Choose **Exit full screen** or press Esc to return to the normal browser view. Your open views and edits stay in place.
+
+Open **Help** for the installed version, documentation, license, and **Check for updates**. When an update is offered at startup, select **Open release page**, **Skip this version**, or **Remind me later**. Choosing to skip a version hides its startup notice. A manual check can still show it.
+
+Choose **Activity Browser** or a specialist workspace directly from the sidebar. The workspaces share the current Project. Each specialist workspace keeps its inputs in the current browser tab when you navigate away. From a calculation setup, use **Open in edges** or **Open in TRAILS**, then review the reference flows for the assessment.
+
+In **Activity Browser**, browse databases, impact categories, and calculation setups in the pane beside your work. Use the **Activity Details** and **LCA Results** groups to switch between open Activities and calculations. A new calculation opens on the **LCA scores** plot. In **Flows**, use the grip beside a provider in the adjacent pane to drag it into **Inputs** or **Outputs**.
+
+Open **Project outputs** from the toolbar to inspect records in the right-side pane. You can open a saved Premise package in TRAILS or Pathways, or open an inventory published by CLIC, Premise, or SHRECC in Activity Browser. Resize either pane with its divider or collapse it to make more room. On a narrow window, use the arrow to reopen the collapsed Activity Browser pane. The browser remembers your pane settings. Use **Reset layout** to restore the defaults.
+
+**Workspaces → Demonstrations** contains the Regioinvent and BrightPath examples. If you upload a TRAILS or Pathways package in the other workspace, follow **Open in TRAILS** or **Open in Pathways** to continue with that file. Reloading the browser keeps the package available while Activity Hub is running.
+
+Each workspace shows its documentation, issue reporting link, and installed version. When a newer release is available, select **Update available** to open its release page.
+
+In a calculation setup, select **Set as Hub reference flow** next to a demand entry to keep its product, quantity, and location in view while you move between workspaces. Switching Projects clears the reference.
+
+Select **Open row in edges** to start with a single demand row, including all products in a composite demand. In edges, select any additional rows and review the captured quantities before running. The capture and row selection survive a tab reload while the local service is running. Select **Refresh reference flows** to read the current values from the calculation setup.
+
+To send one entry of a composite demand to TRAILS, select **Open flow in TRAILS** next to it. TRAILS keeps the captured product and amount when the source setup changes or you reload the tab while the local service is running. Inspect the package, choose a start year, and confirm its provider before running. To capture a different entry or an updated amount, select **Choose another reference flow** in the assessment inputs.
+
+Select **Open output** on a saved assessment or import receipt to view it in its workspace. Expand **Provenance** to see the recorded inputs and tool version. For a TRAILS or Pathways assessment with a saved source package, choose **Open source package** to reopen the package used for that run.
+
+Manage startup packages under **Settings → Python packages**. Restart Activity Hub after saving to see which packages loaded. Choose **CLIC** in the sidebar to browse and import datasets. This workspace is available even if your package list still includes CLIC’s desktop activation module.
+
+In CLIC, choose a search field or filter the catalogue by its result columns. Select a dataset name to review the exact version, its license, and its metadata before adding it. Turning on **Exclude non-commercial licenses** removes matching versions from your selection.
+
+Enter a CLIC export token for a single export or select **Remember CLIC token** to save it in the operating system credential store. Select **Use saved CLIC token** to reuse a token saved by Activity Hub or the former desktop plugin. **Forget saved CLIC token** removes it from the store.
+
+Set `PREMISE_KEY` in the environment where you start Activity Hub to use encrypted IAM files. When a supported scenario is missing, Premise downloads it when you select **Prepare scenario**. Use **IAM data folder** to choose the directory where Premise reads and downloads the files.
+
+Pathways 1.0.3 includes impact categories for ecoinvent 3.10, 3.10.1, and 3.11. Use the release recorded on the scenario package to select the matching categories.
+
+Closing all browser tabs leaves Activity Hub and its jobs running. Run the same command again and select **Jobs** to check their status. For an active workspace task, **Stop** also works while the job is starting. To shut down the app, select **Quit Activity Hub** and confirm if jobs are still running.
+
 ## Installing upstream Activity Browser
 {: .fs-9 }
 
@@ -83,7 +127,9 @@ pip install activity-browser
 
 ### Faster calculations on Apple Silicon (optional)
 
-On Apple Silicon, Brightway’s calculator prefers **scikit-umfpack**. The **stand-alone** (Apple Silicon) and **conda** channels already include it. Pip does not (PyPI ships umfpack as source and needs SuiteSparse). After `pip install activity-browser`:
+On Apple Silicon, Brightway’s calculator prefers **scikit-umfpack**. The **stand-alone** (Apple Silicon) and **conda** channels already include it. The Apple Silicon stand-alone app also includes SHRECC for hourly electricity assessment.
+
+For a pip installation, add the solver after `pip install activity-browser`:
 
 ```
 brew install swig suite-sparse pkgconf

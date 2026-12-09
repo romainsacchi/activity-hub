@@ -2,24 +2,7 @@
 
 import bw2data as bd
 
-from activity_browser.app.pages.calculation_setup.functional_unit_section import FunctionalUnitSection
 from activity_browser.bwutils.multilca import MLCA, Contributions
-
-
-def test_duplicate_reference_flow_in_cs_build_df(basic_database):
-    cs_name = "basic_calculation_setup"
-    key = ("basic", "product_1")
-    cs = bd.calculation_setups[cs_name]
-    cs["inv"] = [{key: 1.0}, {key: 2.0}]
-    bd.calculation_setups[cs_name] = cs
-    bd.calculation_setups.serialize()
-
-    section = FunctionalUnitSection(cs_name)
-    df = section.build_df()
-
-    assert len(df) == 2
-    assert list(df["amount"]) == [1.0, 2.0]
-    assert df["process"].notna().all()
 
 
 def test_duplicate_reference_flow_in_cs_calculate(basic_project):
@@ -135,18 +118,3 @@ def test_superstructure_build_inventory_keeps_duplicate_reference_flows(basic_pr
     contributions = SuperstructureContributions(fake)
     contributions.inventory_df(inventory_type="biosphere")
     contributions.inventory_df(inventory_type="technosphere")
-
-
-
-def test_build_df_handles_missing_reference_flow(basic_database):
-    cs_name = "basic_calculation_setup"
-    cs = bd.calculation_setups[cs_name]
-    cs["inv"] = [{("basic", "ghost_product"): 1.0}]
-    bd.calculation_setups[cs_name] = cs
-    bd.calculation_setups.serialize()
-
-    section = FunctionalUnitSection(cs_name)
-    df = section.build_df()
-
-    assert len(df) == 1
-    assert df.iloc[0]["product"] == "(missing reference flow)"

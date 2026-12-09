@@ -33,7 +33,7 @@ def snapshot_current_project(destination: Path) -> str:
     for path in source.iterdir():
         if path.is_file() and path.suffix in {".json", ".pickle", ".pkl"}:
             copy2(path, project / path.name)
-    for directory in ("intermediate", "processed"):
+    for directory in ("intermediate", "processed", "migrations"):
         if (source / directory).is_dir():
             copytree(source / directory, project / directory)
     return bd.projects.current

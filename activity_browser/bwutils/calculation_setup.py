@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from hashlib import sha256
+from pickle import dumps
+from typing import TYPE_CHECKING, Sequence
 
 import bw2data as bd
-import pandas as pd
 
-from activity_browser.bwutils.superstructure.inclusion import (
-    MODE_ADDITION,
-    MODE_PRODUCT,
-    ReconcileResult,
-    all_included,
-    reconcile_included,
-)
-from activity_browser.bwutils.superstructure.dataframe import scenario_columns
+if TYPE_CHECKING:
+    import pandas as pd
+    from activity_browser.bwutils.superstructure.inclusion import ReconcileResult
 
 INV_ACTIVE = "inv_active"
 IA_ACTIVE = "ia_active"
@@ -25,6 +21,38 @@ SCENARIO_SHEETS = "scenario_sheets"
 SCENARIO_COMBINE = "scenario_combine"
 SCENARIO_INCLUDED = "scenario_included"
 SCENARIO_AXES = "scenario_axes"
+
+
+def calculation_setup_version(setup):
+    """Identify the setup contents reviewed by a caller."""
+    return sha256(dumps(setup)).hexdigest()
+
+
+def databases_for_fu_keys(fu_activity_keys) -> set[str]:
+    """Return databases reachable from reference-flow keys."""
+    found = {bd.get_activity(key).key[0] for key in fu_activity_keys}
+    pending = list(found)
+    while pending:
+        database = pending.pop()
+        for provider in bd.databases[database].get("depends") or []:
+            if provider not in found:
+                found.add(provider)
+                pending.append(provider)
+    return found
+
+
+def load_calculation_setup(obj, inv: list, ia: list) -> None:
+    """Load Brightway demand rows, methods, and the existing labels."""
+    from .commontasks import get_fu_label, get_method_label
+
+    obj.func_units = list(inv)
+    obj.fu_demands = {str(i): fu for i, fu in enumerate(obj.func_units)}
+    obj.fu_keys = tuple(obj.fu_demands)
+    obj.fu_activity_keys = [next(iter(fu)) for fu in obj.func_units]
+    obj.methods = list(ia)
+    obj.fu_labels = {i: get_fu_label(bd.get_activity(key)) for i, key in enumerate(obj.fu_activity_keys)}
+    obj.method_labels = {i: get_method_label(method) for i, method in enumerate(obj.methods)}
+    obj.scenario_labels = {}
 
 
 def active_flags(cs: dict, list_key: str) -> list[bool]:
@@ -40,15 +68,16 @@ def ensure_active_lists(cs: dict) -> None:
 
 
 def move_rows(items: list, flags: list[bool], rows: list[int], dest: int) -> None:
+    """Move rows as a group to an insertion point in the original list."""
     rows = sorted(set(rows))
     if not rows:
         return
+    dest = max(0, min(dest, len(items)))
+    dest -= sum(1 for i in rows if i < dest)
     chunk = [(items[i], flags[i]) for i in rows]
     for i in reversed(rows):
         del items[i]
         del flags[i]
-    dest = max(0, min(dest, len(items)))
-    dest -= sum(1 for i in rows if i < dest)
     for offset, (item, flag) in enumerate(chunk):
         items.insert(dest + offset, item)
         flags.insert(dest + offset, flag)
@@ -76,8 +105,8 @@ def reorder(cs_name: str, list_key: str, rows: list[int], dest: int) -> None:
 def active_calculation_setup(cs_name: str) -> dict:
     cs = dict(bd.calculation_setups[cs_name])
     ensure_active_lists(cs)
-    cs["inv"] = [fu for fu, ok in zip(cs["inv"], cs[INV_ACTIVE]) if ok]
-    cs["ia"] = [m for m, ok in zip(cs["ia"], cs[IA_ACTIVE]) if ok]
+    cs["inv"] = [fu for fu, ok in zip(cs.get("inv", []), cs[INV_ACTIVE]) if ok]
+    cs["ia"] = [m for m, ok in zip(cs.get("ia", []), cs[IA_ACTIVE]) if ok]
     return cs
 
 
@@ -86,6 +115,8 @@ def get_scenario_persistence(cs: dict) -> dict | None:
     paths = cs.get(SCENARIO_PATHS)
     if not paths:
         return None
+    from activity_browser.bwutils.superstructure.inclusion import MODE_PRODUCT
+
     return {
         SCENARIO_PATHS: list(paths),
         SCENARIO_SHEETS: list(cs.get(SCENARIO_SHEETS) or [None] * len(paths)),
@@ -104,7 +135,9 @@ def set_scenario_persistence(
     axes: Sequence[Sequence[str]],
     sheets: Sequence[int | None] | None = None,
 ) -> None:
-    """Persist absolute scenario paths, combine mode, included set S, and axes."""
+    """Persist scenario references, combine mode, included set S, and axes."""
+    from activity_browser.bwutils.superstructure.inclusion import MODE_ADDITION, MODE_PRODUCT
+
     if combine not in (MODE_PRODUCT, MODE_ADDITION):
         raise ValueError(f"Unknown combine mode: {combine!r}")
     cs = bd.calculation_setups[cs_name]
@@ -137,6 +170,10 @@ def filter_scenario_dataframe(
     """Restrict scenario columns to members of S (preserve dataframe column order)."""
     if df is None or df.empty:
         return df
+    import pandas as pd
+
+    from activity_browser.bwutils.superstructure.dataframe import scenario_columns
+
     included_set = set(included)
     scen = scenario_columns(df)
     cols = [c for c in scen if c in included_set]
@@ -147,6 +184,10 @@ def reconcile_scenario_persistence(
     cs: dict, current_axes: Sequence[Sequence[str]], mode: str
 ) -> ReconcileResult:
     """Reconcile saved S with current axes; returns ReconcileResult."""
+    from activity_browser.bwutils.superstructure.inclusion import (
+        ReconcileResult, all_included, reconcile_included,
+    )
+
     saved = get_scenario_persistence(cs)
     if saved is None:
         return ReconcileResult(all_included(current_axes, mode), mismatched=False)
@@ -174,6 +215,14 @@ def remove_functional_units_from_calculation_setup(database_name: str) -> bool:
     """
     from activity_browser.bwutils.commontasks import refresh_node
 
+    def in_database(key):
+        if isinstance(key, tuple):
+            return key[0] == database_name
+        try:
+            return refresh_node(key)["database"] == database_name
+        except Exception:
+            return False
+
     changed_any = False
     for cs_name, cs in bd.calculation_setups.items():
         inv = cs.get("inv", [])
@@ -183,15 +232,7 @@ def remove_functional_units_from_calculation_setup(database_name: str) -> bool:
         kept_inv: list[dict] = []
         kept_flags: list[bool] = []
         for fu, flag in zip(inv, cs[INV_ACTIVE]):
-            key = functional_unit_key(fu)
-            if isinstance(key, tuple):
-                reference_database = key[0]
-            else:
-                try:
-                    reference_database = refresh_node(key)["database"]
-                except Exception:
-                    reference_database = None
-            if reference_database == database_name:
+            if any(map(in_database, fu)):
                 continue
             kept_inv.append(fu)
             kept_flags.append(flag)

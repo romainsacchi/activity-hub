@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Activity Hub</title>
+  <link rel="icon" href="/icons/hub.png">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/d3.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="app-frame">
+    <aside class="rail" aria-label="Activity Hub">
+      <div class="brand"><img class="brand-mark" src="/icons/hub.png" alt=""><span>Activity Hub</span></div>
+      <nav class="navigation workspace-navigation" aria-label="Workspaces">
+        <button type="button" data-view="overview" aria-current="page"><img src="/icons/hub.png" alt="">Hub</button>
+        <button type="button" data-view="activity-browser"><img src="/icons/activity-browser.png" alt="">Activity Browser</button>
+        <button type="button" data-workspace="premise"><img src="/icons/premise.png" alt="">Premise</button>
+        <button type="button" data-workspace="shrecc"><img src="/icons/shrecc.png" alt="">SHRECC</button>
+        <button type="button" data-workspace="edges"><img src="/icons/edges.png" alt="">edges</button>
+        <button type="button" data-workspace="pathways"><img src="/icons/pathways.png" alt="">Pathways</button>
+        <button type="button" data-workspace="trails"><img src="/icons/trails.png" alt="">TRAILS</button>
+        <button type="button" data-workspace="clic"><img src="/icons/clic.svg" alt="">CLIC</button>
+        <button type="button" data-view="workspaces">Workspaces</button>
+      </nav>
+    </aside>
+    <div class="workarea">
+      <header class="topbar">
+        <div class="project-control"><label for="project">Project</label><select id="project" disabled></select></div>
+        <span id="hub-reference" class="hub-reference muted" role="status" hidden></span>
+        <nav class="project-actions" aria-label="Project actions">
+          <div class="project-tools">
+            <button type="button" class="quiet-button" data-view="search" aria-keyshortcuts="Control+Shift+F Meta+Shift+F">Search Project</button>
+            <button type="button" class="quiet-button" data-view="outputs" aria-controls="outputs-pane" aria-expanded="false">Project outputs</button>
+            <button type="button" class="quiet-button" data-view="jobs">Jobs</button>
+          </div>
+          <button type="button" class="quiet-button" id="more-project-actions" aria-controls="secondary-project-actions" aria-expanded="false">More</button>
+          <div class="topbar-actions" id="secondary-project-actions">
+            <div class="project-tools">
+              <button type="button" class="quiet-button" data-view="projects">Manage Projects</button>
+              <button type="button" class="quiet-button" data-view="settings">Settings</button>
+              <button type="button" class="quiet-button" data-view="help">Help</button>
+            </div>
+            <div class="project-tools">
+              <button type="button" class="quiet-button" id="reset-layout">Reset layout</button>
+              <button type="button" class="quiet-button" id="theme" aria-label="Toggle color theme">Theme</button>
+              <button type="button" class="quiet-button" id="full-screen" hidden>Full screen</button>
+              <button type="button" class="quiet-button" id="quit">Quit Activity Hub</button>
+            </div>
+          </div>
+        </nav>
+      </header>
+      <aside id="release-notice" class="release-notice" aria-label="Activity Hub update" hidden></aside>
+      <div class="content-layout">
+        <aside id="model-pane" class="model-pane" aria-label="Activity Browser pane" hidden>
+          <div class="pane-header">
+            <div class="model-pane-controls">
+              <nav role="tablist" aria-label="Browse Activity Browser">
+                <button type="button" id="browse-databases" role="tab" aria-controls="model-pane-body" class="quiet-button" data-browse="databases">Databases</button>
+                <button type="button" id="browse-categories" role="tab" aria-controls="model-pane-body" class="quiet-button" data-browse="categories">Impact categories</button>
+                <button type="button" id="browse-setups" role="tab" aria-controls="model-pane-body" class="quiet-button" data-browse="setups">Calculation setups</button>
+              </nav>
+              <div class="pane-tools">
+                <button type="button" id="model-pane-full-view" class="quiet-button" data-view="databases">Open full view</button>
+                <button type="button" id="project-parameters" class="quiet-button">Project Parameters</button>
+              </div>
+            </div>
+            <button type="button" class="quiet-button pane-toggle" aria-controls="model-pane-body"
+              aria-expanded="true" aria-label="Collapse Activity Browser pane">‹</button>
+          </div>
+          <div id="model-pane-body" role="tabpanel" class="pane-body"></div>
+          <div class="pane-resize" role="separator" aria-orientation="vertical" tabindex="0"
+            aria-label="Resize Activity Browser pane" aria-controls="model-pane-body"
+            aria-valuemin="136" aria-valuemax="560" aria-valuenow="260"></div>
+        </aside>
+        <div class="view-layout">
+          <nav id="open-views" class="open-views" aria-label="Open views" hidden></nav>
+          <main id="view" class="view" aria-busy="true">
+            <h1>Opening Activity Hub</h1>
+          </main>
+        </div>
+        <aside id="outputs-pane" class="outputs-pane" aria-label="Project outputs pane" hidden>
+          <div class="pane-header">
+            <button type="button" class="quiet-button pane-toggle" aria-controls="outputs-pane-body"
+              aria-expanded="true" aria-label="Collapse Project outputs pane">›</button>
+          </div>
+          <div id="outputs-pane-body" class="pane-body"></div>
+          <div class="pane-resize" role="separator" aria-orientation="vertical" tabindex="0"
+            aria-label="Resize Project outputs pane" aria-controls="outputs-pane-body"
+            aria-valuemin="136" aria-valuemax="560" aria-valuenow="300"></div>
+        </aside>
+      </div>
+      <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+    </div>
+  </div>
+</body>
+</html>

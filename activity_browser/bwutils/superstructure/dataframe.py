@@ -1,23 +1,17 @@
 # -*- coding: utf-8 -*-
 import ast
-import sys
 from typing import List, Tuple
 
 import numpy as np
 import pandas as pd
 import bw2data as bd
 import bw_functional as bf
-from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QApplication, QPushButton
-
-from activity_browser.bwutils.metadata import MetaDataStore
+from ..activity_metadata import read_primary_metadata
+from ..commontasks import biosphere_node_types
 from ..errors import ScenarioDatabaseNotFoundError
 from ..utils import Index
 from .activities import data_from_index
-from .file_dialogs import ABPopup
 from .utils import SUPERSTRUCTURE
-
-metadata = MetaDataStore()
 
 
 def superstructure_from_arrays(
@@ -121,11 +115,11 @@ def transpose_scenarios_to_exchange_ids(scenarios: dict[str, dict[int, float]]) 
 
 
 def arrays_from_indexed_superstructure(
-    df: pd.DataFrame,
+    df: pd.DataFrame, *, metadata_frame=None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     result = np.zeros(df.shape[0], dtype=object)
 
-    meta = metadata.dataframe["id"]
+    meta = (read_primary_metadata() if metadata_frame is None else metadata_frame)["id"]
     meta.index = meta.index.to_flat_index()
 
     id_df = pd.merge(df, meta, left_on="input", right_index=True).rename(columns={"id":"input_id"})
@@ -173,7 +167,7 @@ def scenario_names_from_df(df: pd.DataFrame) -> List[str]:
     return [str(x).replace("\n", " ").replace("\r", "") for x in cols]
 
 
-def scenario_replace_databases(df_: pd.DataFrame, replacements: dict) -> pd.DataFrame:
+def scenario_replace_databases(df_: pd.DataFrame, replacements: dict, *, metadata_frame: pd.DataFrame) -> pd.DataFrame:
     """For a provided dataframe the function will check for the presence of a unidentified database for all rows.
     If an unidentified database is found as a key in the replacements argument the corresponding value provided is used
     to provide an alternative database. The corresponding key for the activity from the unidentified database is
@@ -201,26 +195,8 @@ def scenario_replace_databases(df_: pd.DataFrame, replacements: dict) -> pd.Data
     -------
     """
 
-    def exchange_replace_database(
-        ds: pd.Series, replacements: dict, critical: list, idx: pd.Index
-    ) -> tuple:
-        """
-        For a row in the scenario dataframe check the databases involved for whether replacement is required.
-        If so use the key-value pair within the replacements dictionary to replace the dictionary names
-        and obtain the correct activity key
-
-        Raises
-        ------
-        No exception however it creates a store of five values that indicate non-linkable flows with the
-        new database
-
-        Parameters
-        ----------
-        ds: dataseries from a pandas dataframe containing the data from the scenario difference file
-        replacements: a key -- value pair containing the old -- new database names
-        critical: an initially empty list that is filled with dataseries that fail in the relinking process
-        idx: the index for the dataseries object, in the "parent" dataframe
-        """
+    def exchange_replace_database(ds: pd.Series) -> pd.Series | None:
+        """Return the row with both endpoints resolved, or None if either fails."""
         ds_ = ds.copy()
         for i, field in enumerate([FROM_FIELDS, TO_FIELDS]):
             db_name = ds_[["from database", "to database"][i]]
@@ -228,24 +204,28 @@ def scenario_replace_databases(df_: pd.DataFrame, replacements: dict) -> pd.Data
             if db_name not in replacements.keys():
                 continue
             try:
-                # try to find the matching records (after loaded into the metadata)
-                if isinstance(ds_[field[1]], float):
-                    # try to find a technosphere record
-                    key = activity_metadata[
-                        (activity_metadata[DB_FIELDS[0]] == ds_[field[0]])
-                        & (activity_metadata[DB_FIELDS[2]] == ds_[field[2]])
-                        & (activity_metadata[DB_FIELDS[3]] == ds_[field[3]])
-                    ].copy()
+                key = activity_metadata[
+                    (activity_metadata["database"] == replacements[db_name]) &
+                    (activity_metadata["name"] == ds_[field[0]])
+                ]
+                categories = ds_[field[1]]
+                flow_type = ds_.get("flow type")
+                if isinstance(categories, str) and categories.strip():
+                    categories = ast.literal_eval(categories)
+                elementary = isinstance(categories, category_types) or (
+                    i == 0 and isinstance(flow_type, str) and flow_type == "biosphere"
+                )
+                if "type" in key:
+                    key = key.loc[key["type"].isin(elementary_types) == elementary]
+                if elementary:
+                    categories = tuple(categories) if isinstance(categories, category_types) else ()
+                    key = key.loc[key["categories"].map(
+                        lambda path: (tuple(path) if isinstance(path, category_types) else ()) == categories
+                    )]
                 else:
-                    # try to find a biosphere record
-                    if isinstance(ds_[field[1]], str):
-                        categories = ast.literal_eval(ds_[field[1]])
-                    else:
-                        categories = ds_[field[1]]
-                    key = activity_metadata[
-                        (activity_metadata[DB_FIELDS[0]] == ds_[field[0]])
-                        & (activity_metadata[DB_FIELDS[1]] == categories)
-                    ].copy()
+                    key = key.loc[(key["product"] == ds_[field[2]]) & (key["location"] == ds_[field[3]])]
+                if len(key) != 1:
+                    raise ValueError("The replacement database must match exactly one Activity.")
                 # replace the records that can be found
                 for j, col in enumerate(
                     [["from key", "from database"], ["to key", "to database"]][i]
@@ -255,14 +235,8 @@ def scenario_replace_databases(df_: pd.DataFrame, replacements: dict) -> pd.Data
                         if j == 0
                         else key["database"].iloc[0]
                     )
-            except Exception as e:
-                # if the record cannot be found add an exception (to a maximum of five)
-                if len(critical["from database"]) <= 5:
-                    critical["index"].append(idx)
-                    critical["from database"].append(ds_["from database"])
-                    critical["from activity name"].append(ds_["from activity name"])
-                    critical["to database"].append(ds_["to database"])
-                    critical["to activity name"].append(ds_["to activity name"])
+            except (SyntaxError, ValueError):
+                return None
         return ds_
 
     # Create a new database from those records in the scenario files that include exchanges where a replacement database
@@ -284,73 +258,23 @@ def scenario_replace_databases(df_: pd.DataFrame, replacements: dict) -> pd.Data
     TO_FIELDS = pd.Index(
         ["to activity name", "to categories", "to reference product", "to location"]
     )
-    DB_FIELDS = ["name", "categories", "product", "location"]
+    elementary_types = biosphere_node_types()
+    category_types = (tuple, list, np.ndarray)
 
-    # setting up the variables in case some exchanges cannot be relinked
-    critical = {
-        "index": [],
-        "from database": [],
-        "from activity name": [],
-        "to database": [],
-        "to activity name": [],
-    }  # To be used in the exchange_replace_database internal method scope
     changes = ["from database", "from key", "to database", "to key"]
 
     # Project metadata already contains all Brightway databases after startup.
-    activity_metadata = metadata.dataframe.reset_index(drop=True)
+    activity_metadata = metadata_frame.reset_index(drop=True)
 
-    for idx in df.index:
-        df.loc[idx, changes] = exchange_replace_database(
-            df.loc[idx, :], replacements, critical, idx
-        )[changes]
-        sys.stdout.write(
-            "\r{}".format(idx / df.shape[0])
-        )  # TODO check adaptation for the logger
-        sys.stdout.flush()
-
-    if critical["from database"]:
-        # prepare a warning message in case unlinkable activities were found in the scenario dataframe
-        QApplication.restoreOverrideCursor()
-        if len(critical["from database"]) > 1:
-            msg = (
-                f'Multiple activities could not be "relinked" to the local database.<br> The first five are provided. '
-                f"If you want to save the dataframe you can either save those scenario exchanges where relinking failed "
-                f"(check the excerpt box), or save the entire dataframe with a new column indicating failed relinking."
-                f"<br> To abort the process press 'Cancel'"
-            )
-            critical_message = ABPopup.abCritical(
-                "Activities not found",
-                msg,
-                QPushButton("Save"),
-                QPushButton("Cancel"),
-                default=2,
-            )
-            critical_message.save_options()
-            critical_message.dataframe(df.loc[critical["index"], :], SUPERSTRUCTURE)
-            critical_message.dataframe_to_file(df_, critical["index"])
-            response = critical_message.exec_()
+    failed = []
+    for idx, row in df.iterrows():
+        linked = exchange_replace_database(row)
+        if linked is None:
+            failed.append(idx)
         else:
-            msg = (
-                f'An activity could not be "relinked" to the local database.<br> Some additional information is '
-                f"provided. If you want to save the dataframe you can either save those scenario exchanges where "
-                f"relinking failed (check the excerpt box), or save the entire dataframe with a new column indicating"
-                f" failed relinking.<br>To abort the process press 'Cancel'"
-            )
-            critical_message = ABPopup.abCritical(
-                "Activity not found",
-                msg,
-                QPushButton("Save"),
-                QPushButton("Cancel"),
-                default=2,
-            )
-            critical_message.save_options()
-            critical_message.dataframe(df.loc[critical["index"], :], SUPERSTRUCTURE)
-            critical_message.dataframe_to_file(df_, critical["index"])
-            response = critical_message.exec_()
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        raise ScenarioDatabaseNotFoundError(
-            "Incompatible DatabasesPane in the scenario file, unable to complete further checks on the file"
-        )
-    else:
-        df_.loc[df.index] = df
+            df.loc[idx, changes] = linked[changes]
+
+    if failed:
+        raise ScenarioDatabaseNotFoundError(f"Could not relink {len(failed)} scenario exchange(s).", rows=failed)
+    df_.loc[df.index] = df
     return df_

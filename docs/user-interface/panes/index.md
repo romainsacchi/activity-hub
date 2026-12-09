@@ -7,7 +7,7 @@ nav_order: 1
 # Panes
 {: .fs-9 }
 
-Panes are freely moveable windows that provide access to different functionalities within the application.
+The **Activity Browser** pane lets you browse the active Project beside your work. The **Project outputs** pane opens from the toolbar.
 {: .fs-6 .fw-300 }
 
-You can open multiple panes simultaneously and arrange them according to your workflow. Each pane serves a specific purpose, allowing you to manage databases, calculation setups, impact categories, and more.
+Each pane scrolls independently. Drag its edge to change its width, or use the collapse button to make more room. In Activity Browser, select a section and choose **Open full view** to use the main work area for browsing or management.

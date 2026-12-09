@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Activity Browser
+Name=Activity Hub
 Comment=Graphical user interface for Brightway2 LCA
 Exec=activity-browser
 Icon=activity-browser

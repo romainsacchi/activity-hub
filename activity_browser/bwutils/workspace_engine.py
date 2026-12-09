@@ -70,7 +70,7 @@ def _dispatch(config):
     module_name, distribution = {
         "edges": ("edges", "edges"), "premise": ("premise", "premise"),
         "trails": ("trails", "trails-lca"), "pathways": ("pathways", "pathways"),
-        "shrecc": ("shrecc", "shrecc"), "clic": ("ab_clic.client", "ab-plugin-clic"),
+        "shrecc": ("shrecc", "shrecc"), "clic": ("activity_browser.bwutils.clic_core", None),
     }[tool]
     module = import_module(module_name)
     # A runtime may use an editable checkout over a different installed release.

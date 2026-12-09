@@ -84,23 +84,26 @@ def impact_methods_with_flows(flow_ids: set[int]) -> list[tuple]:
     return matches
 
 
-def remove_characterization_factors_for_flows(flow_ids: set[int]) -> int:
-    """Remove CFs for the given elementary flows from all LCIA methods.
-
-    Returns the number of methods updated.
-    """
+def characterization_factor_deletions(flow_ids: set[int]):
+    """Yield the original and remaining rows for each affected method."""
     if not flow_ids:
-        return 0
-
-    updated = 0
+        return
     for method_name in bd.methods:
         method = bd.Method(method_name)
         data = list(method.load())
-        if not any(cf_row_references_flow_ids(row, flow_ids) for row in data):
+        removed = [row for row in data if cf_row_references_flow_ids(row, flow_ids)]
+        if not removed:
             continue
         valid, _, _ = valid_characterization_factor_rows(data)
-        new_data = [row for row in valid if row[0] not in flow_ids]
-        method.write(new_data)
+        kept = [row for row in valid if row[0] not in flow_ids]
+        yield method, data, kept, removed
+
+
+def remove_characterization_factors_for_flows(flow_ids: set[int]) -> int:
+    """Remove factors for the given flows and return the number of methods updated."""
+    updated = 0
+    for method, _, kept, _ in characterization_factor_deletions(flow_ids):
+        method.write(kept)
         updated += 1
     return updated
 

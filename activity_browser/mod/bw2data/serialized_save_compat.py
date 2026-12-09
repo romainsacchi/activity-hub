@@ -2,11 +2,9 @@
 
 bw2data 4.8 (brightway2-data#299) gates ``SerializedDict._send_save_signal`` on
 ``projects.dataset.is_sourced`` so revision generation can skip re-reading and
-deep-copying metadata on ``flush``/``serialize``. Activity Browser attaches
-``_save_signal`` on ``databases``, ``methods``, and ``calculation_setups`` and
-bridges those blinker events to Qt (``meta.*_changed``). Without a notify on
-unsourced projects, calculation-setup drag/add and method/database metadata
-panes stay stale after a successful write.
+deep-copying metadata on ``flush``/``serialize``. Restore the save notification
+for listeners on ``databases``, ``methods``, and ``calculation_setups`` in
+unsourced Projects.
 
 ``ProjectDataset.add_revision`` already no-ops when not sourced, but
 ``signal_dispatcher`` still calls ``generate_delta(old, new)`` first — so we

@@ -29,3 +29,9 @@ To create a new foreground database, open the **Database** menu in the top left 
 You can also import and export databases in Activity Browser. This is useful if you want to share your databases with others or if you want to back up your work. Activity Browser supports importing and exporting databases in several formats, including Brightway's `.bw2package` format and `.xlsx`.
 
 To import a database, open the **Database** menu in the top left corner of the application window and select **Import**, then choose the format that matches your file. You will be prompted to select the file containing the database you want to import. After selecting the file, click **Ok**. The database will be imported and opened in the Activity Browser.
+
+In the browser, open **Databases**, then **Manage databases**. Choose an Excel workbook and select **Review file**. Expand **Preview extracted inventory** to inspect its **Activities** and **Exchanges** before importing. Select an Activity's exchange count to see only its exchanges. Turn on **Additional fields** to see workbook columns such as uncertainty parameters and custom metadata. Scroll the table horizontally to reach the added columns.
+
+Select a column heading to sort the full preview. Use **Activity preview table options** or **Exchange preview table options** to filter, group, or choose visible columns. Filters can use the workbook columns while **Additional fields** is on. A selected exchange stays selected when a filter, collapsed group, or page change hides it.
+
+To change a provider, select the exchange rows and choose **Link selected exchanges**. Find the provider Activity and select **Apply provider**. To undo a change before importing, select the affected rows and choose **Restore selected links**. Select **Import database** when the preview shows the links you want.

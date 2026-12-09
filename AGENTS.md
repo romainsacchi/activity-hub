@@ -1,6 +1,6 @@
 # Activity Browser — Agent Guide
 
-This repository is a Qt (PySide6/qtpy) desktop GUI for Life Cycle Assessment on Brightway2.
+Activity Hub is a local browser application for life cycle assessment with Brightway.
 
 **Start here for how agent docs are organized:** [`.agents/README.md`](.agents/README.md).
 
@@ -20,33 +20,14 @@ Single-context: root `CONTEXT.md` + `adr/`. See `.agents/domain.md`.
 
 New work is sized **S / M / L**. See `.cursor/rules/development-workflow.mdc`. If unsure which tier, ask the user. For M/L, pause and ask the user to invoke the next slash skill (`/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/code-review`) rather than improvising those steps.
 
-## Key facts
+## Architecture
 
-- **Entry point:** console script `activity-browser` → `activity_browser:run_activity_browser`; also `python -m activity_browser` / `run-activity-browser.py`.
-- **UI toolkit:** Qt via `qtpy` / PySide6. Application class: `activity_browser.ui.core.application.ABApplication`.
-- **App singletons:** `from activity_browser import app` then `app.application`, `app.signals`, `app.settings`, `app.metadata`, `app.main_window`.
-- **Signals:** `app.signals` (`ABSignals`) mainly bridges bw2data blinker events to Qt. Preferred path: action → Brightway/bwutils → bw signals → UI. See `adr/0003-signals-event-bus.md`.
-- **Settings:** `app.settings` (`activity_browser.bwutils.settings.Settings`); prefer this over ad-hoc config files.
-- **Metadata:** Prefer `app.metadata` (MetaDataStore) for activity/process labels and tabular lookups. Do not query SQLite (`ActivityDataset`) or `bd.get_node` for display metadata the store already has. Index is `(database, code)`; the `id` column is the Brightway datapackage id. Fallback to Brightway only for writes, missing rows, fields the store does not keep, or a live activity proxy. `bwutils/` helpers should take a dataframe (or lookup callback), not import `app`. See `activity_browser/bwutils/metadata/README.md` and `adr/0005-metadata-from-metadatastore.md`.
-- **Brightway:** heavy use of `bw2data`, `bw2calc`, `bw2analyzer`, `bw2io`, etc. Data mutations go through Brightway APIs and must keep signal expectations intact.
-
-## Architecture and placement
-
-| Layer | Path | Role |
-|---|---|---|
-| **ui/** | `activity_browser/ui/` | Application-agnostic Qt building blocks (widgets, delegates, dialogs, wizards, web views, `core/`). Must not depend on `app` singletons. |
-| **app/** | `activity_browser/app/` | Application-aware orchestration: pages, panes, actions, dialogs; wires UI to Brightway and signals. Brightway mutations live mainly in **actions**. |
-| **bwutils/** | `activity_browser/bwutils/` | Brightway/scientific logic without Qt UI. Prefer this when logic only needs Brightway. |
-| **mod/** | `activity_browser/mod/` | Monkey-patches for upstream libraries. Minimally invasive; document why. |
-| **static/** | `activity_browser/static/` | HTML/JS/CSS for WebEngine views (graph explorer, sankey, etc.). |
-
-**Placement rule**
-
-- If logic only depends on Brightway2 → `bwutils/`
-- If a widget does not depend on the application being initialized → `ui/`
-- Otherwise (needs `app.signals` / settings / metadata / main window) → `app/`
-
-See also ADRs under `adr/` and module READMEs under each package directory.
+- Start the local service with `activity-hub` or `python -m activity_browser`. Read [ADR 0022](adr/0022-local-web-interface.md) for changes to startup, Project compatibility, jobs, or workspace handoffs.
+- Put HTTP routes, Project session logic, and orchestration in `activity_browser/web/`. The browser interface is in `activity_browser/web/assets/`.
+- Put reusable Brightway and scientific logic in `activity_browser/bwutils/`. Use Brightway APIs for mutations and preserve the signals those APIs expose.
+- Use [activity metadata helpers](activity_browser/bwutils/activity_metadata.py) for labels and tabular reads. Pass a dataframe or lookup callback to calculation helpers. Use the Brightway node proxy for writes and live data.
+- Use [Settings](activity_browser/bwutils/settings.py) for existing preferences and follow the web preferences module for browser settings.
+- Keep upstream patches in `activity_browser/mod/` narrowly scoped and document why each is needed.
 
 ## Domain language
 
@@ -58,22 +39,17 @@ Plugin architecture is being redesigned. Do not harden or invent a plugin API co
 
 ## Deferred imports
 
-Startup loads heavy packages in background threads (`activity_browser/__main__.py`). Avoid top-level imports of heavy deps (`PySide6`/`bw2data` stacks beyond what the module already requires) when that would slow tests or break the delayed-import pattern. Prefer imports inside functions or worker threads when following existing patterns.
+Preserve lazy imports on startup and worker dispatch. Follow the surrounding code when introducing a heavy scientific dependency.
 
 ## Testing
 
-Two common patterns:
-
-1. **Pure logic** (no Qt): import the unit under test and assert — see e.g. `tests/test_uncertainty_preview.py`.
-2. **UI / integration:** use `pytest-qt` (`qtbot`), fixtures from `tests/conftest.py` (`main_window`, `basic_database`, …), and `@bw2test` where Brightway project isolation is needed. Wait for metadata loaders (`_wait_for_loader`) and `processEvents` as existing tests do. Env vars such as `AB_SKIP_SETTINGS_ON_STARTUP` and `AB_NO_SEARCHER` are set in `conftest.py` for a reason — preserve that pattern.
-
-Fixtures and sample data live under `tests/fixtures/`. Prefer non-blocking UI tests; monkeypatch blocking dialogs (see `no_exception_dialogs`).
+Use `@bw2test` for isolated Brightway Projects. Use [the web integration tests](tests/test_web_preview.py) for browser-facing API behavior, and [Chromium smoke](packaging/smoke-web.py) for browser interactions, downloads, and installed launchers. See [test setup and fixture options](tests/README.md) before running the suite.
 
 ## CI and packaging (pointers)
 
 Agents should not assume Linux-only or a single Python version. Details live in the workflow files; summary:
 
-- **Tests:** `.github/workflows/testing.yaml` — pytest on Ubuntu / Windows / macOS × Python 3.11–3.14; `QT_QPA_PLATFORM=offscreen`; install via `pip install .[testing]`.
+- **Tests:** `.github/workflows/testing.yaml` — pytest on Ubuntu / Windows / macOS × Python 3.11–3.14; install via `pip install .[testing]`.
 - **Stand-alone executables:** `.github/workflows/build-executable.yml` on PR into `main`, or manual dispatch (prefer `dev`). Windows Inno Setup, macOS unsigned DMG, Linux AppImage. Promote via Release Stand-alone — see `packaging/README.md` and ADR-0015.
 - **Conda recipe (in-repo):** `packaging/conda/` (not a root `recipe/`). Freeze entrypoints stay at repo root; see `packaging/README.md`.
 - **Workflow overview:** `.github/workflows/README.md` (testing, canary, deploy, executables, releases).
@@ -103,5 +79,5 @@ Agents should not assume Linux-only or a single Python version. Details live in 
 - ADRs: `adr/`
 - AB docs (LCA practitioners): `docs/`
 - Contributing / branching: `CONTRIBUTING.md`
-- Module notes: `activity_browser/app/README.md`, `ui/README.md`, `bwutils/README.md`, `mod/README.md`
+- Module notes: `activity_browser/bwutils/README.md`, `activity_browser/mod/README.md`
 - Tests: `tests/README.md`, `tests/conftest.py`

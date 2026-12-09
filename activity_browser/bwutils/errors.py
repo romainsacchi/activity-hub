@@ -97,14 +97,22 @@ class CriticalScenarioExtensionError(ABError):
     pass
 
 
-class ScenarioDatabaseNotFoundError(ABError):
+class ScenarioLinkError(ABError):
+    """A scenario exchange could not be resolved against Project data."""
+
+    def __init__(self, message, *, rows=()):
+        super().__init__(message)
+        self.rows = rows
+
+
+class ScenarioDatabaseNotFoundError(ScenarioLinkError):
     """Should be raised when looking up one of the processes in an SDF file and the values used don't match those
     present in the local AB/BW databases."""
 
     pass
 
 
-class ScenarioExchangeNotFoundError(ABError):
+class ScenarioExchangeNotFoundError(ScenarioLinkError):
     """Should be raised when looking up a process key from the metadata in a scenario difference file, if THAT process
     key cannot be located in the local databases."""
 

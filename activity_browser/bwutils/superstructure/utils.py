@@ -4,7 +4,7 @@ from loguru import logger
 
 import pandas as pd
 
-from activity_browser.mod import bw2data as bd
+import bw2data as bd
 
 
 
@@ -96,9 +96,9 @@ def _time_it_(func):
     For use as a wrapper to time the execution of functions using the python time library
     """
 
-    def wrapper(*args):
+    def wrapper(*args, **kwargs):
         now = time.time()
-        result = func(*args)
+        result = func(*args, **kwargs)
         logger.info(f"{func} -- {time.time() - now}")
         return result
 

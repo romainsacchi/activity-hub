@@ -37,10 +37,35 @@ Flow scenario (SDF) files may include comments that are ignored on import:
 
 Do not start comment **column** names with `#` — that conflicts with pandas row comments and can corrupt the header.
 
+### Replace a scenario file in the browser
+
+The browser accepts Excel (`.xlsx`), Feather, and CSV scenario files. Desktop exports with an `.xls` filename also open when they contain a modern Excel workbook. Convert older Excel workbooks to `.xlsx` before importing them. You can also load CSV files compressed with gzip, bzip2, or xz and ZIP or TAR archives containing a single CSV. Open **File options** to choose the separator if the automatic detection misses it.
+
+After choosing an Excel workbook, select its sheet by name under **Excel worksheet**, or use **First matching worksheet** to load the first sheet with a scenario table. When replacing a workbook, Activity Browser selects the previously chosen sheet if the new workbook contains that name.
+
+If the file references databases that are missing from the current Project, choose a replacement for each one under **Link scenario databases**. Select **Load scenario file** or **Replace scenario file** again to validate the links and attach the file. Use **Clear scenario file** to choose a different file.
+
+If exchange links are still missing, the **Scenario link report** lists the affected Activities. Download **Failed rows** or **All rows with failure flags** in CSV or Excel. The full report adds a failure column. Remove that column before using the report as a corrected scenario file. A rejected replacement leaves the existing attachment available.
+
+If a scenario amount is invalid, the **Scenario amount report** shows the affected scenario names and values. It offers the same CSV and Excel downloads. Replace invalid amounts with finite numbers, or leave a cell blank to use the model value.
+
+If more than one row changes the same exchange, the **Duplicate scenario exchanges** review shows the matches in setup order. Within a file, the last row takes precedence. When files overlap, the later file in the setup takes precedence. Choose **Continue with duplicates** to apply that order, or **Cancel** to keep the saved setup.
+
+In the calculation setup’s **Scenarios** section, select **Replace file** beside the attachment you want to update. Choose the updated copy and select **Replace scenario file**. The setup keeps the file’s place and loads its previous **File options**, including any replacement databases. If the scenario columns stay the same, previously included scenarios stay selected. If they change, review the included scenarios before running the setup again.
+
 ## Combining or extending scenarios
+
+When you switch between Combine and Extend, review any exchanges shared by multiple files before applying the change.
+
 You can add multiple scenarios to a calculation setup. This allows you to easily compare different versions of your model and see how changes in one scenario affect the results of another.
 
 When adding multiple scenarios to a calculation setup, you can choose to either combine them or extend them. Combining scenarios means that the changes defined in each scenario will be applied together during calculation. Extending a scenario means that the changes defined in one scenario will be applied on top of the changes defined in another scenario.
+
+Use the checkboxes beside each scenario file to change which of its scenarios take part. In Combine mode, clearing a name removes every combination that uses it from that file. Selecting it again combines it with the names still selected in the other files. You can also select individual combinations or use **Select all**. Choose **Save included scenarios** to apply the selection to the setup.
+
+Open **Scenario table options** beside a file to filter its scenarios by name or inclusion status, group the results, or choose visible columns. These controls affect what you see. Use the inclusion checkboxes and **Save included scenarios** to change what runs.
+
+In **Download**, choose **All scenarios** to export the full merged table, or **Selected scenarios** to export the cases saved to run. Both downloads are available in CSV and Excel.
 
 ### Combining scenarios
 The option `Combine scenarios` will calculate every combination between scenarios, it adds more scenarios. 
@@ -56,6 +81,6 @@ Scenarios from file 2 extend scenarios of file 1, e.g.  file 1: <i>A, B</i> and 
 as shown in the figure below.
 
 {: .important }
-> This is only possible if scenario names are **identical** in all files, e.g. everywhere <i>A, B</i>).
+> Extend uses only the scenario names shared by all attached files. Clearing a shared name in one file clears it in every file.
 
 ![SDF extend combination](../assets/scenario-extending.png)

@@ -9,6 +9,7 @@ from typing import Optional
 import bw2calc as bc
 import pandas as pd
 
+from activity_browser.bwutils.activity_metadata import read_primary_metadata
 from activity_browser.bwutils.superstructure.scenario_overlay import (
     ScenarioOverlay,
     matrix_indices_for_multilca,
@@ -38,7 +39,7 @@ def build_overlay_from_df(
     elif isinstance(scenario, int):
         scenario = names[scenario]
 
-    indices, _ = arrays_from_indexed_superstructure(df)
+    indices, _ = arrays_from_indexed_superstructure(df, metadata_frame=read_primary_metadata())
     amounts = df[scenario].to_numpy(dtype=float)
     return ScenarioOverlay(
         name=scenario,

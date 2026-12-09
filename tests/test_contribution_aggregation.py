@@ -4,12 +4,11 @@ import bw2data as bd
 import numpy as np
 import pytest
 
-from activity_browser import app  # noqa: F401  # NOTE: create the AB application before pytest-qt does
 from activity_browser.bwutils.multilca import MLCA, Contributions
 
 
 @pytest.mark.parametrize("field", ["product", "location", "unit"])
-def test_process_aggregation_keeps_total(basic_database, field):
+def test_process_aggregation_keeps_total(basic_project, field):
     bd.Method(("basic_method",)).process()
     mlca = MLCA("basic_calculation_setup")
     mlca.calculate()
@@ -23,7 +22,7 @@ def test_process_aggregation_keeps_total(basic_database, field):
 
 
 @pytest.mark.parametrize("field", ["name", "categories", "unit"])
-def test_elementary_flow_aggregation_keeps_total(basic_database, field):
+def test_elementary_flow_aggregation_keeps_total(basic_project, field):
     bd.Method(("basic_method",)).process()
     mlca = MLCA("basic_calculation_setup")
     mlca.calculate()
@@ -36,7 +35,7 @@ def test_elementary_flow_aggregation_keeps_total(basic_database, field):
     assert raw.sum() != 0
 
 
-def test_process_table_aggregated_by_empty_field_keeps_score(basic_database):
+def test_process_table_aggregated_by_empty_field_keeps_score(basic_project):
     bd.Method(("basic_method",)).process()
     mlca = MLCA("basic_calculation_setup")
     mlca.calculate()

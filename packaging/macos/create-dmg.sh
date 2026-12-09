@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Create an unsigned DMG containing Activity Browser.app
+# Create an unsigned DMG containing Activity Hub.app
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 VERSION="${1:?Usage: create-dmg.sh <version>}"
-APP_PATH="${ROOT}/dist/Activity Browser.app"
+APP_PATH="${ROOT}/dist/Activity Hub.app"
 OUT_DIR="${ROOT}/dist/installers"
 DMG_NAME="ActivityBrowser-${VERSION}-macos-arm64.dmg"
 STAGING="${ROOT}/dist/dmg-staging"
@@ -27,13 +27,13 @@ fi
 
 # Gatekeeper note for unsigned builds.
 cat >"$STAGING/README-macOS.txt" <<'EOF'
-Activity Browser (unsigned macOS build)
-=======================================
+Activity Hub (unsigned macOS build)
+===================================
 
 This DMG is not notarized. On first launch macOS Gatekeeper may block the app.
 
 To open it:
-1. Open the DMG and drag "Activity Browser" to Applications (or run from here).
+1. Open the DMG and drag "Activity Hub" to Applications (or run from here).
 2. In Finder, Control-click (right-click) the app and choose Open.
 3. Confirm Open in the dialog.
 
@@ -42,7 +42,7 @@ EOF
 
 rm -f "${OUT_DIR}/${DMG_NAME}"
 hdiutil create \
-  -volname "Activity Browser" \
+  -volname "Activity Hub" \
   -srcfolder "$STAGING" \
   -ov \
   -format UDZO \
