@@ -402,7 +402,8 @@ def check_compact_lca_results(page):
         hub.click()
         row = main.get_by_role("row").filter(has=page.get_by_role("button", name="Quarry assessment", exact=True))
         row.get_by_role("button", name="Run", exact=True).click()
-        expect(main.get_by_role("heading", name="Quarry assessment", exact=True, level=1)).to_be_visible()
+        expect(main.get_by_role("heading", name="Process contributions", exact=True, level=1)).to_be_visible()
+        expect(main.get_by_role("group", name="Filtered results", exact=True)).to_be_visible()
 
     run_quarry()
     tabs = page.get_by_role("group", name="LCA Results", exact=True)
@@ -451,6 +452,7 @@ def check_compact_lca_results(page):
     run_quarry()
     second = tabs.get_by_role("button", name="Results: Quarry assessment (2)", exact=True)
     expect(second).to_have_attribute("aria-current", "page")
+    result_tabs.get_by_role("button", name="LCA scores", exact=True).click()
     expect(scores.get_by_label("Display", exact=True)).to_have_value("plot")
     first.press("Enter")
     expect(main.get_by_role("heading", name="Inventory", exact=True, level=1)).to_be_visible()
@@ -1311,7 +1313,8 @@ def check_setup_concurrency(page, origin, token):
         first.reload()
         expect(first_flows).to_contain_text("7 kilogram")
         first.get_by_role("button", name="Run calculation", exact=True).click()
-        expect(first.locator("[aria-label='Stone quarry: 21 kg eq']")).to_be_visible(timeout=30_000)
+        ranking = first.get_by_role("group", name="Filtered results", exact=True)
+        expect(ranking.get_by_role("button", name=re.compile(r"^Stone quarry.*: 21 kg eq$"))).to_be_visible(timeout=30_000)
     finally:
         first.close()
         second.close()
@@ -1887,7 +1890,9 @@ def check_scenario_file_inclusion(page, origin, token):
     with page.expect_response(lambda response: response.url == f"{origin}/api/calculation" and response.request.method == "POST") as started:
         page.get_by_role("button", name="Run calculation", exact=True).click()
     identifier = started.value.json()["id"]
-    expect(page.get_by_role("heading", name="LCA scores", exact=True)).to_be_visible()
+    main = page.get_by_role("main")
+    expect(main.get_by_role("heading", name="Process contributions", exact=True, level=1)).to_be_visible()
+    expect(main.locator(".result-case-context")).to_contain_text("High | Peak · Score 20 kg eq")
     result = get("job", id=identifier)["result"]["scores"]
     assert [(row["scenario"], row["score"]) for row in result] == [("High | Peak", 20)]
     print("The scenario chooser relinked two archived database names and loaded the approved worksheet by name. "
@@ -2924,7 +2929,8 @@ def check_browser(page, origin, token, root):
         page.get_by_role("button", name="Hub", exact=True).click()
         expect(page.get_by_role("heading", name=project, exact=True)).to_be_visible()
         page.get_by_role("row", name="Quarry assessment Run").get_by_role("button", name="Run").click()
-        expect(page.locator("[aria-label='Stone quarry: 8 kg eq']")).to_be_visible()
+        ranking = page.get_by_role("group", name="Filtered results", exact=True)
+        expect(ranking.get_by_role("button", name=re.compile(r"^Stone quarry.*: 8 kg eq$"))).to_be_visible()
 
     run_quarry("Alpine materials")
     results = page.get_by_role("navigation", name="Calculation result views")
@@ -2934,16 +2940,16 @@ def check_browser(page, origin, token, root):
     reordered = [RESULT_VIEWS[1], RESULT_VIEWS[0], *RESULT_VIEWS[2:]]
     expect(results.get_by_role("button")).to_have_text(reordered)
     expect(inventory_view).to_be_focused()
-    expect(results.locator('[aria-current="page"]')).to_have_text("LCA scores")
+    expect(results.locator('[aria-current="page"]')).to_have_text("Process contributions")
     results.get_by_role("button", name="Sankey", exact=True).drag_to(
         results.get_by_role("button", name="Contribution Tree", exact=True), target_position={"x": 6, "y": 10},
     )
     reordered[4], reordered[5] = reordered[5], reordered[4]
     expect(results.get_by_role("button")).to_have_text(reordered)
-    expect(results.locator('[aria-current="page"]')).to_have_text("LCA scores")
-    inventory_view.drag_to(page.get_by_role("heading", name="Quarry assessment", exact=True))
+    expect(results.locator('[aria-current="page"]')).to_have_text("Process contributions")
+    inventory_view.drag_to(page.get_by_role("heading", name="Process contributions", level=1, exact=True))
     expect(results.get_by_role("button")).to_have_text(reordered)
-    expect(results.locator('[aria-current="page"]')).to_have_text("LCA scores")
+    expect(results.locator('[aria-current="page"]')).to_have_text("Process contributions")
     results.get_by_role("button", name="Inventory", exact=True).click()
     expect(results.get_by_role("button")).to_have_text(reordered)
     header, record = copy_result_table(page, "Copy table", "Result table copied.")
@@ -3084,10 +3090,10 @@ def check_browser(page, origin, token, root):
     headings, *inputs = copy_result_table(page, "Copy sensitivity table", "Sensitivity table copied.")
     name = headings.index("Shortname (without databases)")
     assert any("Mineral dust" in row[name] for row in inputs)
-    sensitivity_name = page.locator(".result-cell-selection tbody td").nth(name)
+    sensitivity_name = page.locator(".sensitivity-report-table tbody td").first
     sensitivity_name.click(modifiers=["ControlOrMeta"])
     [selected_label, selected] = selected_result_cells(page, lambda: sensitivity_name.press("ControlOrMeta+Shift+c"))
-    assert selected_label == [headings[name]] and selected == [inputs[0][name]]
+    assert selected_label == ["Input"] and selected == [inputs[0][name]]
     cutoff = page.get_by_label("Biosphere cutoff (%)", exact=True)
     cutoff.fill("2")
     cutoff.press("Tab")
@@ -3146,6 +3152,7 @@ def check_browser(page, origin, token, root):
 
     run_quarry("Alpine materials")
     expect(results.get_by_role("button")).to_have_text(RESULT_VIEWS)
+    results.get_by_role("button", name="LCA scores", exact=True).click()
     expect(scores.get_by_label("Display", exact=True)).to_have_value("plot")
     results.get_by_role("button", name="Process contributions", exact=True).click()
     expect(page.get_by_role("button", name="Compare contributions", exact=True)).to_be_visible()
@@ -3606,11 +3613,14 @@ def check_visual_refresh(page, origin, token, root, *, width, height, theme, evi
     run_calculation = main.get_by_role("button", name="Run calculation", exact=True)
     expect(run_calculation).to_be_in_viewport(ratio=.999)
     run_calculation.click()
+    results = main.get_by_role("navigation", name="Calculation result views", exact=True)
+    expect(results.locator('[aria-current="page"]')).to_have_text("Process contributions")
+    expect(main.get_by_role("group", name="Filtered results", exact=True)).to_be_visible()
+    capture("results")
+    results.get_by_role("button", name="LCA scores", exact=True).click()
     scores = main.get_by_role("heading", name="LCA scores", exact=True).locator("..").locator("..")
     expect(scores.get_by_role("img", name="LCA score comparison", exact=True)).to_be_in_viewport(ratio=.65)
-    results = main.get_by_role("navigation", name="Calculation result views", exact=True)
     expect(results.get_by_role("button")).to_have_text(RESULT_VIEWS)
-    capture("results")
     scores.get_by_label("Display", exact=True).select_option("table")
     comparison = scores.get_by_role("region", name="LCA score comparison table", exact=True)
     result = comparison.get_by_role("row").filter(has_text="Illustrative, Air emissions")
@@ -3702,6 +3712,13 @@ def check_results_redesign(page, origin, token, root):
             raise AssertionError(f"{name} did not download. Activity Hub message: {message!r}") from error
         return download.value.path().read_bytes()
 
+    def visible_boxes(first, second):
+        expect(first).to_be_visible()
+        expect(second).to_be_visible()
+        a, b = first.bounding_box(), second.bounding_box()
+        assert a is not None and b is not None, (a, b)
+        return a, b
+
     visit("Process contributions")
     main.get_by_role("button", name="Compare contributions", exact=True).click()
     visit("LCA scores")
@@ -3722,6 +3739,15 @@ def check_results_redesign(page, origin, token, root):
 
     rankings = main.get_by_role("group", name="Filtered results", exact=True)
     expect(rankings).to_be_visible()
+    page.set_viewport_size({"width": 1720, "height": 890})
+    ranking_pane = main.locator(".contribution-ranking-chart")
+    table_pane = main.locator(".contribution-result-table")
+    expect(table_pane.get_by_role("columnheader").nth(1)).to_have_text("Value")
+    expect(table_pane.get_by_role("columnheader").nth(2)).to_have_text("Unit")
+    chart_box, table_box = visible_boxes(ranking_pane, table_pane)
+    assert abs(chart_box["y"] - table_box["y"]) < 1 and chart_box["x"] < table_box["x"], (chart_box, table_box)
+    expect(rankings.get_by_text("Avoided", exact=True)).to_be_visible()
+    expect(rankings.get_by_text("Positive", exact=True)).to_be_visible()
     assert "12 of " in main.locator(".ranking-summary").inner_text()
     [first_supplier] = [row for row in api("activities?database=inventory")["activities"] if row["name"] == "Gravel supplier 01"]
     supplier_id = first_supplier["id"]
@@ -3756,6 +3782,8 @@ def check_results_redesign(page, origin, token, root):
     expect(main.get_by_text("Selected process is outside the calculated traversal.", exact=False)).to_be_visible()
     expect(case).to_have_value("7")
     expect(main.locator(".traversal-coverage")).to_be_visible()
+    expect(main.get_by_text("Displayed visits", exact=True)).to_be_visible()
+    expect(main.get_by_text("Calculated direct impact", exact=True)).to_be_visible()
     expect(main.get_by_role("heading", name="Contribution branches", exact=True)).to_be_visible()
     expect(main.get_by_label("Plot", exact=True)).to_have_value("branches")
     if main.get_by_role("button", name="Reveal selected process", exact=True).count():
@@ -3765,12 +3793,16 @@ def check_results_redesign(page, origin, token, root):
     adjust.click()
     expect(adjust).to_be_enabled()
     tree_rows = main.locator(f'.traversal-tree-table tr:has([data-contributor-id="{supplier_id}"])')
+    tree_columns = main.locator(".traversal-tree-table").get_by_role("columnheader")
+    expect(tree_columns.nth(1)).to_have_text("Direct impact")
+    expect(tree_columns.nth(2)).to_have_text("Cumulative impact")
     expect(tree_rows.first).to_have_class(re.compile("result-linked-row"))
     assert tree_rows.count() > 1, "The reciprocal fixture must reach several visits to this process"
     exact_visit = tree_rows.last.get_attribute("data-tree-visit")
     tree_rows.last.locator("[data-contributor-id]").press("Enter")
     expect(tree_rows.last).to_have_class(re.compile("result-selected-row"))
     expect(main.locator(".traversal-path")).to_contain_text(f"Visit {exact_visit}")
+    expect(main.locator(".traversal-crumbs li").last).to_contain_text("Gravel supplier 01")
     traversal_csv = list(csv.DictReader(StringIO(download_result("Download traversal CSV").decode())))
     [selected_visit] = [row for row in traversal_csv if row["Selected"] == "True"]
     assert selected_visit["Visit"] == exact_visit and selected_visit["Visit path"].endswith(exact_visit)
@@ -3798,6 +3830,8 @@ def check_results_redesign(page, origin, token, root):
     expect(main.get_by_text("Solved direct impact", exact=False)).to_be_visible()
     links = main.get_by_role("heading", name="Focused links", exact=True).locator("../..")
     expect(links.get_by_role("columnheader", name="Physical exchange")).to_be_visible()
+    graph_box, links_box = visible_boxes(main.locator(".traversal-graph-panel"), main.locator(".sankey-link-inspector"))
+    assert abs(graph_box["y"] - links_box["y"]) < 1 and graph_box["x"] < links_box["x"], (graph_box, links_box)
     directions = links.get_by_role("row").filter(has_text="Transport supplier 02").all_text_contents()
     assert any("Supplier" in row for row in directions) and any("Consumer" in row for row in directions)
     main.get_by_label("Sankey view", exact=True).select_option("all")
@@ -3857,6 +3891,11 @@ def check_results_redesign(page, origin, token, root):
     expect(intervals).to_have_count(0)
     case.select_option("7")
     expect(intervals).to_be_visible(timeout=45000)
+    inputs_table = main.get_by_role("region", name="Sensitivity inputs", exact=True)
+    expect(inputs_table.get_by_role("columnheader").nth(1)).to_have_text("Delta")
+    expect(inputs_table.get_by_role("columnheader").nth(2)).to_have_text("Interval half-width")
+    chart_box, table_box = visible_boxes(main.locator(".sensitivity-report-chart"), inputs_table)
+    assert abs(chart_box["y"] - table_box["y"]) < 1 and chart_box["x"] < table_box["x"], (chart_box, table_box)
     session_jobs = api("jobs")["jobs"]
     report = next(job for job in session_jobs if job["kind"] == "gsa" and job["state"] == "complete")
     assert report["provenance"] == {"sourceJob": first, "simulation": first_high["id"], "case": 7,
@@ -3864,7 +3903,9 @@ def check_results_redesign(page, origin, token, root):
     input_point = intervals.get_by_role("button").first
     input_point.press("Enter")
     expect(input_point).to_have_attribute("aria-pressed", "true")
+    expect(inputs_table.get_by_role("button", name=re.compile(r"Input 1$"))).to_have_attribute("aria-pressed", "true")
     expect(main.locator(".report-provenance")).to_contain_text("Seed 17")
+    assert "Estimate and confidence interval" in download_result("Download SVG").decode()
     assert download_result("Download Excel").startswith(b"PK")
     main.get_by_label("Biosphere cutoff (%)", exact=True).fill("0.3")
     main.get_by_label("Biosphere cutoff (%)", exact=True).press("Tab")
@@ -3894,6 +3935,8 @@ def check_results_redesign(page, origin, token, root):
             expect(page.locator("html")).to_have_attribute("data-theme", theme)
             visit("Elementary flow contributions")
             expect(rankings).to_be_visible()
+            chart_box, table_box = visible_boxes(ranking_pane, table_pane)
+            assert chart_box["y"] < table_box["y"], (width, theme, chart_box, table_box)
             visit("Process contributions")
             expect(rankings).to_be_visible()
             visit("Contribution Tree")
@@ -3902,6 +3945,8 @@ def check_results_redesign(page, origin, token, root):
             expect(main.get_by_role("heading", name="Focused links", exact=True)).to_be_visible()
             visit("Sensitivity Analysis")
             expect(intervals).to_be_visible()
+            chart_box, table_box = visible_boxes(main.locator(".sensitivity-report-chart"), inputs_table)
+            assert chart_box["y"] < table_box["y"], (width, theme, chart_box, table_box)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     legacy = api(f"job?id={report['id']}")

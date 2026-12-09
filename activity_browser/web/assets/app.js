@@ -9415,15 +9415,23 @@ function download(filename, contents, type) {
 
 function plotExports(filename, plot, rules = '', label = 'Download', { background = false, copyLabel = 'Copy plot image', captions = [] } = {}) {
   const tools = node('div', 'graph-controls');
-  const viewBox = plot.viewBox.baseVal;
-  const width = Math.max(viewBox.width, ...captions.map(line => line.length * 8 + 32));
   const captionHeight = captions.length ? captions.length * 22 + 12 : 0;
-  const height = viewBox.height + captionHeight;
+  const dimensions = () => ({
+    width: Math.max(plot.viewBox.baseVal.width, ...captions.map(line => line.length * 8 + 32)),
+    height: plot.viewBox.baseVal.height + captionHeight,
+  });
   if (captionHeight) {
-    plot.dataset.exportWidth = width;
-    plot.dataset.exportHeight = height;
+    const describeExport = () => {
+      const { width, height } = dimensions();
+      plot.dataset.exportWidth = width;
+      plot.dataset.exportHeight = height;
+    };
+    describeExport();
+    plot.addEventListener('plot-resized', describeExport);
   }
   const graphic = (withBackground = background) => {
+    const viewBox = plot.viewBox.baseVal;
+    const { width, height } = dimensions();
     const exported = plot.cloneNode(true);
     exported.setAttribute('width', width);
     exported.setAttribute('height', height);
@@ -9433,7 +9441,7 @@ function plotExports(filename, plot, rules = '', label = 'Download', { backgroun
         fill: 'var(--ink)' }, line));
     });
     const style = getComputedStyle(root);
-    const colors = ['surface', 'edge', 'positive-bar', 'negative-bar', 'ink', 'muted', 'active',
+    const colors = ['surface', 'edge', 'positive-bar', 'negative-bar', 'ink', 'muted', 'active', 'accent',
       'traversal-path-impact', 'traversal-path-benefit', 'traversal-direct-impact', 'traversal-direct-benefit',
       'traversal-category-lightness'];
     colors.push(...(preferences.plotColors || []).map((_, index) => `plot-series-${index}`));
@@ -9446,6 +9454,7 @@ function plotExports(filename, plot, rules = '', label = 'Download', { backgroun
     return new Blob([new XMLSerializer().serializeToString(exported)], { type: 'image/svg+xml' });
   };
   const png = async (withBackground = background) => {
+    const { width, height } = dimensions();
     const url = URL.createObjectURL(graphic(withBackground));
     try {
       const image = new Image();
@@ -10602,7 +10611,7 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
       const ranking = contribution ? page.ranking : null;
       const rows = chart && !contribution ? page.rows.slice(0, 20) : page.rows;
       const plotRows = ranking?.rows || rows;
-      const inspector = node('div');
+      const inspector = node('div', contribution ? 'ranking-selection' : '');
       const marks = [];
       let groupSelection;
       const identity = row => row.id ? `id:${row.id}` : `group:${selection.get('group')}:${row.name}`;
@@ -10635,8 +10644,11 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
         inspector.replaceChildren(...(selected ? [contributorDetails({ ...selected, ...visible?.[0] }, resultKind,
           () => { groupSelection = undefined; clearLink(); }, !visible, locate)] : []));
       };
-      const headers = ['Name', 'Product', 'Location', 'Database', 'Categories', relative ? 'Share (%)' : 'Value', 'Unit'];
-      const values = rows.map(row => [row.name, row.product, row.location, row.database, row.categories, row.value, row.unit]);
+      const exportFields = ['name', 'product', 'location', 'database', 'categories', 'unit', 'value'];
+      const metadataFields = exportFields.slice(1, 5);
+      const fields = contribution ? ['name', 'value', 'unit', ...metadataFields] : ['name', ...metadataFields, 'value', 'unit'];
+      const headers = fields.map(field => relative && field === 'value' ? 'Share (%)' : field[0].toUpperCase() + field.slice(1));
+      const values = rows.map(row => fields.map(field => row[field]));
       const grid = chart ? null : table(headers, values.map((row, index) => {
         const id = rows[index].id;
         let control = row[0];
@@ -10647,8 +10659,7 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
           if (entry.id) control.dataset.contributorId = entry.id;
           marks.push([entry, control]);
         } else if (id) control = button(row[0], () => openActivity(id), 'text-button');
-        return [control,
-          ...row.slice(1, 5), format.format(row[5]), row[6]];
+        return [control, ...row.slice(1).map((value, column) => fields[column + 1] === 'value' ? format.format(value) : value)];
       }));
       const pagination = node('div', 'pagination');
       pagination.append(node('span', 'muted', `${offset + 1}–${offset + rows.length} of ${page.total}`));
@@ -10669,9 +10680,9 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
       const results = chart ? null : selectableResultTable(grid, headers, values, {
         offset, total: page.total, selection: cellSelection, key: selection.toString(),
         allRows: async () => d3.tsvParseRows(await (await fetchTable('tsv')).text()).slice(1)
-          .map(row => [...row.slice(0, 5), row[6], row[5]]),
+          .map(row => fields.map(field => row[exportFields.indexOf(field)])),
       });
-      const exports = node('div', 'graph-controls');
+      const exports = node('div', contribution ? 'graph-controls ranking-exports' : 'graph-controls');
       for (const [extension, label] of [['csv', 'CSV'], ['xlsx', 'Excel']]) {
         exports.append(button(`Download table ${label}`, async () => {
           try { downloadBlob(`${name}.${extension}`, await (await fetchTable(extension)).blob()); }
@@ -10685,29 +10696,49 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
         } catch (error) { showMessage(error.message, true); }
       }));
       const displayParts = [];
+      let rankingPanel;
       if (chart || combined) {
-        const plot = resultBarChart(plotRows, contribution ? (row, control) => {
+        const plot = contribution ? contributionRankingPlot(plotRows, (row, control) => {
           marks.push([row, control]);
           return () => select(row);
-        } : null);
+        }) : resultBarChart(plotRows);
         const scope = ranking && `${plotRows.length} of ${page.total} filtered contributors · ${format.format(ranking.coverage * 100)}% of gross impact`;
         const omissions = ranking && `Omitted positive ${format.format(ranking.positiveOmitted)} · Omitted avoided ${format.format(ranking.avoidedOmitted)} ${plotRows[0]?.unit || ''}`;
         const basis = 'Shares use the gross magnitude of the full filtered result.';
         if (ranking) {
-          const summary = node('div', 'ranking-summary');
-          summary.append(node('span', '', scope), node('span', '', omissions));
+          const units = plotRows[0]?.unit || '';
+          const coverage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(ranking.coverage);
+          const compact = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
+          const values = [
+            ['Plotted coverage', `${plotRows.length} of ${page.total.toLocaleString()} contributors · ${coverage} of gross impact`],
+            ['Omitted positive', `${compact.format(ranking.positiveOmitted)} ${units}`],
+            ['Omitted avoided', `${compact.format(ranking.avoidedOmitted)} ${units}`],
+          ];
+          const summary = resultMetrics(values, 'ranking-summary');
           if (relative) summary.append(node('span', 'muted', basis));
           displayParts.push(summary);
         }
-        displayParts.push(node('div', 'graph-scroll ranking-chart', plot));
+        rankingPanel = node('div', contribution ? 'graph-scroll contribution-ranking-chart' : 'graph-scroll ranking-chart', plot);
         const captions = ranking ? [resultCaseContext(source, caseIndex), scope, omissions, ...(relative ? [basis] : [])] : [];
-        exports.append(plotExports(name, plot, `.chart-selection{fill:none}.result-bars [aria-pressed=true] .chart-selection{fill:var(--active)}`,
-          'Download chart', { captions }));
+        const rules = '.chart-selection{fill:none}[aria-pressed=true] .chart-selection{fill:var(--active)}';
+        exports.append(plotExports(name, plot, rules, 'Download chart', { captions, background: contribution }));
       }
       refreshSelection();
-      displayParts.push(inspector);
-      if (results) displayParts.push(results);
-      if (!chart || !contribution) displayParts.push(pagination);
+      if (contribution) {
+        displayParts.push(inspector);
+        const layout = node('div', combined ? 'contribution-results contribution-results-split' : 'contribution-results');
+        if (rankingPanel) layout.append(rankingPanel);
+        if (results) {
+          const tablePanel = node('div', 'contribution-result-table', results);
+          tablePanel.append(pagination);
+          layout.append(tablePanel);
+        }
+        displayParts.push(layout);
+      } else {
+        if (rankingPanel) displayParts.push(rankingPanel);
+        if (results) displayParts.push(results);
+        displayParts.push(pagination);
+      }
       scroll.replaceChildren(exports, ...displayParts);
     } catch (error) {
       if (sequence !== current) return;
@@ -10719,7 +10750,8 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
   form.addEventListener('submit', event => { event.preventDefault(); render(); });
   for (const control of [result, display, transform, group]) control.addEventListener('change', () => render());
   queueMicrotask(() => render());
-  const section = panel(title, content);
+  const section = contribution ? node('section', 'panel contribution-results-panel', content) : panel(title, content);
+  if (contribution) section.setAttribute('aria-label', 'Contribution ranking and filters');
   section.addEventListener('result-selection', () => {
     if (linked?.[resultKind]?.id && linked[resultKind].id !== renderedSelection) render();
     else refreshSelection();
@@ -10751,7 +10783,131 @@ function contributorDetails(row, kind, clear, hidden, locate) {
   return details;
 }
 
-function resultBarChart(rows, selection) {
+function resultMetrics(items, className) {
+  const metrics = node('div', `result-metrics ${className}`);
+  for (const [caption, value] of items) {
+    const item = node('div', 'result-metric', node('span', 'muted', caption));
+    item.append(node('strong', '', value));
+    metrics.append(item);
+  }
+  return metrics;
+}
+
+function fitPlotText(element, value, width) {
+  element.textContent = value;
+  if (!element.isConnected || element.getComputedTextLength() <= width) return;
+  let start = 0;
+  let end = value.length;
+  while (start < end) {
+    const index = Math.ceil((start + end) / 2);
+    element.textContent = `${value.slice(0, index).trimEnd()}…`;
+    if (element.getComputedTextLength() <= width) start = index;
+    else end = index - 1;
+  }
+  element.textContent = `${value.slice(0, start).trimEnd()}…`;
+}
+
+function observePlotWidth(svg, layout, initialWidth) {
+  layout(initialWidth);
+  let measured = 0;
+  new ResizeObserver(([entry]) => {
+    const width = Math.round(entry.contentRect.width);
+    if (width < 1 || width === measured) return;
+    measured = width;
+    requestAnimationFrame(() => { if (svg.isConnected && width === measured) layout(width); });
+  }).observe(svg);
+}
+
+function contributionRankingPlot(rows, register) {
+  const rowHeight = 30;
+  const firstRow = 38;
+  const lastRow = firstRow + rows.length * rowHeight;
+  const height = lastRow + 22;
+  const chart = svgNode('svg', { height, role: 'group', class: 'result-bars', 'aria-label': 'Filtered results',
+    'font-family': 'system-ui, sans-serif', 'font-size': 12 });
+  const extent = d3.max(rows, row => Math.abs(row.value)) || 1;
+  const scale = d3.scaleLinear().domain([-extent, extent]).nice(6);
+  const domain = scale.domain();
+  const format = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 5 });
+  const axisFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3, notation: 'compact' });
+  const ticks = [domain[0], 0, domain[1]];
+  const backdrop = svgNode('rect', { height, fill: 'var(--surface)' });
+  const columnTitle = (label, fill = 'var(--muted)', anchor = 'start') =>
+    svgNode('text', { y: 23, fill, 'font-size': 11, 'font-weight': 650, 'text-anchor': anchor }, label);
+  const divisor = svgNode('line', { x1: 8, y1: 31, y2: 31, stroke: 'var(--edge)' });
+  const unit = rows[0]?.unit || '';
+  const amountHeading = columnTitle(unit.length <= 14 && unit ? `Impact (${unit})` : 'Impact', 'var(--muted)', 'end');
+  const avoided = columnTitle('Avoided', 'var(--negative-bar)', 'middle');
+  const positive = columnTitle('Positive', 'var(--positive-bar)', 'middle');
+  const rowBands = svgNode('g', { 'aria-hidden': true, fill: 'var(--edge)', 'fill-opacity': .15 });
+  const bands = rows.map((_, index) => {
+    const stripe = svgNode('rect', { x: 4, y: firstRow + index * rowHeight, height: rowHeight, rx: 3 });
+    if (index % 2 === 0) rowBands.append(stripe);
+    return stripe;
+  });
+  const guide = ticks.map(tick => ({
+    line: svgNode('line', { y1: firstRow, y2: lastRow, stroke: tick === 0 ? 'var(--muted)' : 'var(--edge)',
+      'stroke-width': tick === 0 ? 1.2 : 1 }),
+    label: svgNode('text', { y: height - 5, fill: 'var(--muted)', 'text-anchor': 'middle', 'font-size': 10 }, axisFormat.format(tick)),
+  }));
+  const contributorHeading = columnTitle('Contributor');
+  contributorHeading.setAttribute('x', 12);
+  chart.append(backdrop, rowBands, divisor, contributorHeading, avoided, positive, amountHeading,
+    ...guide.flatMap(({ line, label }) => [line, label]));
+  const marks = rows.map((row, index) => {
+    const y = firstRow + index * rowHeight;
+    const amount = format.format(row.value);
+    const label = `${contributorLabel(row)}: ${amount} ${row.unit || ''}`.trim();
+    const mark = svgNode('g', { role: 'button', tabindex: 0, 'aria-label': label });
+    if (row.id) mark.dataset.contributorId = row.id;
+    const selection = svgNode('rect', { class: 'chart-selection', x: 4, y, height: rowHeight, rx: 3 });
+    const caption = svgNode('text', { x: 12, y: y + 13, fill: 'var(--ink)', 'font-weight': 600 });
+    const context = [...new Set([row.location, row.categories, row.database].filter(Boolean))].join(' · ');
+    const provenance = svgNode('text', { x: 12, y: y + 25, fill: 'var(--muted)', 'font-size': 10 });
+    const bar = svgNode('rect', { y: y + 8, height: 14, rx: 2, fill: row.value < 0 ? 'var(--negative-bar)' : 'var(--positive-bar)' });
+    const value = svgNode('text', { y: y + 19, fill: 'var(--ink)', 'text-anchor': 'end', 'font-variant-numeric': 'tabular-nums' }, amount);
+    if (!context) caption.setAttribute('y', y + 19);
+    mark.append(svgNode('title', {}, label), selection, caption, provenance, bar, value);
+    activateGraphControl(mark, register(row, mark));
+    chart.append(mark);
+    return { row, context, selection, caption, provenance, bar, value };
+  });
+
+  const layout = width => {
+    chart.setAttribute('width', width);
+    chart.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    backdrop.setAttribute('width', width);
+    divisor.setAttribute('x2', width - 8);
+    amountHeading.setAttribute('x', width - 12);
+    const start = Math.floor(width * .45);
+    const end = width - 103;
+    scale.range([start, end]);
+    const zero = scale(0);
+    avoided.setAttribute('x', (start + zero) / 2);
+    positive.setAttribute('x', (end + zero) / 2);
+    bands.forEach(stripe => stripe.setAttribute('width', width - 8));
+    for (const [index, tick] of ticks.entries()) {
+      const x = scale(tick);
+      guide[index].line.setAttribute('x1', x);
+      guide[index].line.setAttribute('x2', x);
+      guide[index].label.setAttribute('x', x);
+    }
+    for (const mark of marks) {
+      fitPlotText(mark.caption, mark.row.name, start - 23);
+      fitPlotText(mark.provenance, mark.context, start - 23);
+      mark.selection.setAttribute('width', width - 8);
+      mark.value.setAttribute('x', width - 12);
+      const impact = scale(mark.row.value);
+      mark.bar.setAttribute('x', Math.min(zero, impact));
+      mark.bar.setAttribute('width', Math.abs(impact - zero));
+    }
+    chart.dispatchEvent(new Event('plot-resized'));
+  };
+  observePlotWidth(chart, layout, 680);
+  return chart;
+}
+
+function resultBarChart(rows) {
   const height = rows.length * 27 + 38;
   const chart = svgNode('svg', { viewBox: `0 0 640 ${height}`, width: 640, height, role: 'group', class: 'result-bars', 'aria-label': 'Filtered results' });
   const max = d3.max(rows, row => Math.abs(row.value)) || 1;
@@ -10763,7 +10919,7 @@ function resultBarChart(rows, selection) {
     svgNode('text', { x: zero, y: height - 7, 'text-anchor': 'middle', fill: 'var(--muted)' }, '0'));
   const repeated = d3.rollup(rows, group => group.length, row => row.name);
   rows.forEach((row, index) => {
-    const line = svgNode('g', { ...(selection || row.id ? { role: 'button', tabindex: 0 } : {}), 'font-family': 'sans-serif', 'font-size': 12 });
+    const line = svgNode('g', { ...(row.id ? { role: 'button', tabindex: 0 } : {}), 'font-family': 'sans-serif', 'font-size': 12 });
     if (row.id) line.dataset.contributorId = row.id;
     const y = 14 + index * 27;
     const end = x(row.value);
@@ -10777,8 +10933,8 @@ function resultBarChart(rows, selection) {
       svgNode('rect', { x: Math.min(zero, end), y, width: Math.abs(end - zero), height: 19, rx: 3,
         fill: row.value < 0 ? 'var(--negative-bar)' : 'var(--positive-bar)' }),
       svgNode('text', { x: 631, y: y + 14, 'text-anchor': 'end', fill: 'var(--ink)' }, amount));
-    if (selection || row.id) {
-      const activate = selection ? selection(row, line) : () => openActivity(row.id);
+    if (row.id) {
+      const activate = () => openActivity(row.id);
       line.setAttribute('aria-label', label);
       activateGraphControl(line, activate);
     }
@@ -11006,7 +11162,7 @@ async function openSensitivity(preferredSimulation, preferredReport) {
     openSensitivity();
     restoreResultCaseFocus(focus);
   });
-  const content = node('div');
+  const content = node('div', 'analysis-result-surface sensitivity-workspace');
   const headingNode = heading('Sensitivity Analysis', source.setup);
   view.replaceChildren(headingNode, resultNavigation('Sensitivity Analysis'), caseControls.controls, content);
   view.setAttribute('aria-busy', 'false');
@@ -11032,8 +11188,17 @@ async function openSensitivity(preferredSimulation, preferredReport) {
     if (simulations.some(job => job.id === preferred)) choices.value = preferred;
     const settings = node('div', 'project-form', settingsField('Monte Carlo simulation', choices));
     settings.append(button('Open Monte Carlo', () => openMonteCarlo(undefined, score.scenario)));
+    const analysisControls = node('div', 'sensitivity-analysis-controls');
+    const setup = node('div', 'analysis-views sensitivity-setup',
+      panel('Monte Carlo inputs', settings));
+    setup.append(analysisControls);
     const outcome = node('div');
-    content.append(panel('Monte Carlo inputs', settings), outcome);
+    content.append(setup, outcome);
+    const showSettings = (entry, report) => {
+      analysisControls.replaceChildren(entry.panel);
+      outcome.replaceChildren(entry.output);
+      entry.refresh(jobs, report);
+    };
     let selection = 0;
     let requestedReport = preferredReport;
     const load = async () => {
@@ -11044,12 +11209,12 @@ async function openSensitivity(preferredSimulation, preferredReport) {
       writeResultAddress(source);
       const preferred = requestedReport;
       requestedReport = undefined;
+      analysisControls.replaceChildren();
       outcome.replaceChildren();
       try {
         const cached = state.panels.get(id);
         if (cached) {
-          outcome.append(cached.panel);
-          cached.refresh(jobs, preferred);
+          showSettings(cached, preferred);
           return;
         }
         const job = await request(`job?id=${encodeURIComponent(id)}`);
@@ -11069,8 +11234,7 @@ async function openSensitivity(preferredSimulation, preferredReport) {
         }
         const settings = sensitivitySettings(source, index, job, simulationCase);
         state.panels.set(id, settings);
-        outcome.append(settings.panel);
-        settings.refresh(jobs, preferred);
+        showSettings(settings, preferred);
       } catch (error) { if (sequence === viewSequence && current === selection) showMessage(error.message, true); }
     };
     choices.addEventListener('change', () => load());
@@ -11162,14 +11326,14 @@ function sensitivitySettings(source, index, job, simulationCase) {
       render();
     });
   });
-  const settings = panel('Global sensitivity analysis', [gsa, output]);
+  const settings = panel('Global sensitivity analysis', gsa);
   settings.dataset.analysisView = 'sensitivity';
-  return { panel: settings, refresh: (jobs, preferred) => {
+  return { panel: settings, output, refresh: (jobs, preferred) => {
     available = jobs.filter(item => item.kind === 'gsa' && item.state === 'complete');
     const provenance = preferred?.result.provenance;
     if (provenance?.simulation === job.id && provenance.case === index) {
-      technosphere.value = (provenance.technosphereCutoff * 100).toPrecision(15);
-      biosphere.value = (provenance.biosphereCutoff * 100).toPrecision(15);
+      technosphere.value = Number((provenance.technosphereCutoff * 100).toPrecision(15));
+      biosphere.value = Number((provenance.biosphereCutoff * 100).toPrecision(15));
       reports.set(inputKey(), { id: preferred.id, panel: panelFor(preferred) });
     }
     render();
@@ -11187,6 +11351,14 @@ function analysisDownload(job, label, format, selection = () => ({})) {
       downloadBlob(filename || name || `analysis.${format}`, await reply.blob());
     } catch (error) { showMessage(error.message, true); }
   });
+}
+
+function sensitivityInputLabel(name, type) {
+  const [input, output] = name.split(' --> ', 2);
+  if (!output) return [input, type];
+  const [, process = output] = output.split(' | ', 2);
+  const place = process.match(/\s+\[([^\]]+)\]$/);
+  return [input, place ? `→ ${place[1]} · ${process.slice(0, place.index)}` : `→ ${process}`];
 }
 
 function sensitivityResults(job, source, caseIndex) {
@@ -11214,8 +11386,8 @@ function sensitivityResults(job, source, caseIndex) {
   const settingsSummary = provenance ? [`Simulation ${provenance.simulation}`, `${result.iterations} iterations`, `Seed ${result.seed}`,
     `Uncertainty sources ${uncertainty}`,
     `Technosphere cutoff ${percent(provenance.technosphereCutoff)}`, `Biosphere cutoff ${percent(provenance.biosphereCutoff)}`] : [];
-  const content = node('div');
-  const label = node('p', 'muted', context.join(' · '));
+  const content = node('div', 'sensitivity-report');
+  const label = !source && node('p', 'muted sensitivity-report-context', context.join(' · '));
   const format = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
   const [name, kind, delta, confidence, uncertaintyColumn, fullName] =
     ['Shortname (without databases)', 'Type', 'delta', 'delta_conf', 'uncertainty', 'index'].map(header => result.headers.indexOf(header));
@@ -11260,18 +11432,30 @@ function sensitivityResults(job, source, caseIndex) {
     follow('elementary', 'Follow elementary flow', 'elementary');
     if (actions.children.length) inspector.append(actions);
   };
-  const grid = selectableResultTable(
-    table(result.headers, result.rows.map((row, index) => row.map((value, column) => {
-      if (column === name) {
-        const control = button(value, () => select(index), 'text-button');
-        control.setAttribute('aria-label', `${row[fullName] || value} · ${row[kind]} · Input ${index + 1}`);
-        tableButtons.push([index, control]);
-        return control;
-      }
-      return typeof value === 'number' ? format.format(value) : value || '—';
-    }))),
-    result.headers, result.rows);
-  const chart = node('div');
+  const displayNames = new Map([[name, 'Input'], [delta, 'Delta'], [confidence, 'Interval half-width'],
+    [uncertaintyColumn, 'Uncertainty'], [fullName, 'Full input identity']]);
+  const columns = [...new Set([name, delta, confidence, kind, uncertaintyColumn, fullName, ...result.headers.keys()])].filter(index => index >= 0);
+  const headers = columns.map(index => displayNames.get(index) || result.headers[index]);
+  const values = result.rows.map(row => columns.map(index => row[index]));
+  const grid = table(headers, result.rows.map((row, index) => columns.map(column => {
+    const value = row[column];
+    if (column === name) {
+      const control = button('', () => select(index), 'text-button sensitivity-input-label');
+      const [input, detail] = sensitivityInputLabel(value, row[kind]);
+      control.append(node('span', '', input), node('small', 'muted', detail));
+      control.setAttribute('aria-label', `${row[fullName] || value} · ${row[kind]} · Input ${index + 1}`);
+      control.title = row[fullName] || value;
+      tableButtons.push([index, control]);
+      return control;
+    }
+    return typeof value === 'number' ? format.format(value) : value || '—';
+  })));
+  const reportTable = node('div', 'sensitivity-report-table', selectableResultTable(grid, headers, values));
+  reportTable.setAttribute('role', 'region');
+  reportTable.setAttribute('aria-label', 'Sensitivity inputs');
+  const chart = node('div', 'sensitivity-report-chart');
+  const layout = node('div', 'analysis-views', chart);
+  layout.append(reportTable);
   const maximum = node('input');
   maximum.type = 'number';
   maximum.min = '1';
@@ -11294,8 +11478,9 @@ function sensitivityResults(job, source, caseIndex) {
   });
   const render = () => {
     plotButtons = [];
-    grid.hidden = !showTable.checked;
+    reportTable.hidden = !showTable.checked;
     chart.hidden = !showPlot.checked;
+    layout.classList.toggle('analysis-views-split', !chart.hidden && !reportTable.hidden);
     limitField.hidden = labelsField.hidden = presentationField.hidden = chart.hidden;
     orientationField.hidden = chart.hidden || presentation.value === 'intervals';
     if (chart.hidden || !maximum.validity.valid || !maximum.value) return;
@@ -11316,51 +11501,113 @@ function sensitivityResults(job, source, caseIndex) {
       }));
     const captions = [source ? resultCaseContext(source, caseIndex) : context.join(' · '),
       `${plotted.length} of ${result.rows.length} reported inputs`, ...settingsSummary];
-    chart.replaceChildren(surface, plotExports(`${filename}-top${maximum.valueAsNumber}`, surface.firstElementChild,
-      '.chart-selection{fill:none}[aria-pressed=true] .chart-selection{fill:var(--active)}', 'Download', { captions }));
+    const plotTools = plotExports(`${filename}-top${maximum.valueAsNumber}`, surface.firstElementChild,
+      '.chart-selection{fill:none}[aria-pressed=true] .chart-selection{fill:var(--active)}', 'Download', { captions, background: true });
+    chart.replaceChildren(plotTools, surface);
     syncSelection();
   };
   settings.addEventListener('change', render);
-  content.append(label);
-  if (settingsSummary.length) content.append(node('p', 'muted report-provenance', settingsSummary.join(' · ')));
-  content.append(settings, inspector, chart, grid);
+  if (label) content.append(label);
+  if (provenance) {
+    const metrics = resultMetrics([
+      ['Sampling', `${result.iterations} iterations · Seed ${result.seed}`],
+      ['Uncertainty sources', uncertainty],
+      ['Analysis cutoffs', `Technosphere ${percent(provenance.technosphereCutoff)} · Biosphere ${percent(provenance.biosphereCutoff)}`],
+      ['Simulation', provenance.simulation],
+    ], 'report-provenance');
+    content.append(metrics);
+  }
+  content.append(settings, inspector, layout);
   render();
-  return panel('Global sensitivity results', content, tools);
+  const report = panel('Global sensitivity results', content, tools);
+  report.classList.add('analysis-result-surface', 'sensitivity-result-surface');
+  return report;
 }
 
 function sensitivityIntervals(inputs, types, full, register) {
-  const captionWidth = full ? d3.max(inputs, row => row.name.length) * 7 + 28 : 236;
-  const width = captionWidth + 420;
-  const height = inputs.length * 29 + 68;
+  const fullLabelWidth = full ? Math.max(240, d3.max(inputs, row => row.name.length) * 7.5 + 22) : 0;
+  const rowHeight = 31;
+  const firstRow = 37;
+  const lastRow = firstRow + inputs.length * rowHeight;
+  const height = lastRow + 36;
   const lo = Math.min(0, d3.min(inputs, row => row.low));
   const hi = Math.max(0, d3.max(inputs, row => row.high));
-  const x = d3.scaleLinear().domain(lo === hi ? [0, 1] : [lo, hi]).nice().range([captionWidth, width - 25]);
+  const x = d3.scaleLinear().domain(lo === hi ? [0, 1] : [lo, hi]).nice(5);
   const format = d3.format('.4~g');
-  const svg = svgNode('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'group',
-    'aria-label': 'Delta sensitivity index with confidence intervals' });
-  svg.append(svgNode('rect', { width, height, fill: 'var(--surface)' }));
-  for (const value of x.ticks(6)) {
-    svg.append(svgNode('line', { x1: x(value), x2: x(value), y1: 8, y2: height - 39, stroke: 'var(--edge)' }),
-      svgNode('text', { x: x(value), y: height - 22, 'text-anchor': 'middle', fill: 'var(--muted)' }, format(value)));
-  }
-  svg.append(svgNode('text', { x: (captionWidth + width) / 2, y: height - 4, 'text-anchor': 'middle', fill: 'var(--ink)' },
-    'Delta sensitivity index'));
-  inputs.forEach((row, i) => {
-    const y = 24 + i * 29;
+  const svg = svgNode('svg', { height, role: 'group', 'aria-label': 'Delta sensitivity index with confidence intervals',
+    'font-family': 'system-ui, sans-serif', 'font-size': 12 });
+  if (fullLabelWidth) svg.style.setProperty('--interval-minimum-width', `${fullLabelWidth + 350}px`);
+  const backdrop = svgNode('rect', { height, fill: 'var(--surface)' });
+  const separator = svgNode('line', { x1: 8, y1: 29, y2: 29, stroke: 'var(--edge)' });
+  const columnTitle = (label, anchor) =>
+    svgNode('text', { y: 21, fill: 'var(--muted)', 'font-size': 11, 'font-weight': 650, 'text-anchor': anchor }, label);
+  const inputHeading = columnTitle('Uncertain input', 'start');
+  inputHeading.setAttribute('x', 12);
+  const intervalHeading = columnTitle('Estimate and confidence interval', 'middle');
+  const deltaHeading = columnTitle('Delta', 'end');
+  const axisTitle = svgNode('text', { y: height - 5, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 11 }, 'Delta sensitivity index');
+  const ticks = x.ticks(5).map(value => ({
+    value,
+    line: svgNode('line', { y1: firstRow, y2: lastRow, stroke: value === 0 ? 'var(--muted)' : 'var(--edge)' }),
+    label: svgNode('text', { y: lastRow + 14, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 10 }, format(value)),
+  }));
+  const rowBands = svgNode('g', { 'aria-hidden': true, fill: 'var(--edge)', 'fill-opacity': .15 });
+  svg.append(backdrop, rowBands, separator, inputHeading, intervalHeading, deltaHeading, axisTitle,
+    ...ticks.flatMap(({ line, label }) => [line, label]));
+  const marks = inputs.map((row, index) => {
+    const top = firstRow + index * rowHeight;
+    const y = top + 15;
     const color = plotSeriesColor(types.indexOf(row.kind));
     const label = `${row.name} · ${row.kind} · Delta ${format(row.delta)} · Interval ${format(row.low)} to ${format(row.high)} · Input ${row.index + 1}`;
     const mark = svgNode('g', { role: 'button', tabindex: 0, 'aria-label': label });
-    const name = full || row.name.length < 32 ? row.name : `${row.name.slice(0, 30)}…`;
+    const stripe = svgNode('rect', { x: 4, y: top, height: rowHeight, rx: 3 });
+    if (index % 2 === 0) rowBands.append(stripe);
+    const highlight = svgNode('rect', { class: 'chart-selection', x: 4, y: top, height: rowHeight, rx: 3 });
+    const caption = svgNode('text', { x: 12, y: top + 13, fill: 'var(--ink)', 'font-weight': 600 });
+    const detail = svgNode('text', { x: 12, y: top + 25, fill: 'var(--muted)', 'font-size': 10 });
+    const interval = svgNode('line', { y1: y, y2: y, stroke: color, 'stroke-width': 2.5, 'stroke-linecap': 'round' });
+    const ends = [row.low, row.high].map(() => svgNode('line', { y1: y - 4, y2: y + 4, stroke: color }));
+    const dot = svgNode('circle', { cy: y, r: 4.5, fill: color, stroke: 'var(--surface)' });
+    const amount = svgNode('text', { y: y + 4, 'text-anchor': 'end', fill: 'var(--ink)', 'font-variant-numeric': 'tabular-nums' }, format(row.delta));
     mark.append(svgNode('title', {}, label),
-      svgNode('rect', { class: 'chart-selection', x: 0, y: y - 13, width, height: 26, rx: 3 }),
-      svgNode('text', { x: 10, y: y + 4, fill: 'var(--ink)' }, name),
-      svgNode('line', { x1: x(row.low), x2: x(row.high), y1: y, y2: y, stroke: color, 'stroke-width': 2 }),
-      ...[row.low, row.high].map(value => svgNode('line', { x1: x(value), x2: x(value), y1: y - 4, y2: y + 4, stroke: color })),
-      svgNode('circle', { cx: x(row.delta), cy: y, r: 4.5, fill: color }));
-    const activate = register(row, mark);
-    activateGraphControl(mark, activate);
+      highlight, caption, detail, interval, ...ends, dot, amount);
+    activateGraphControl(mark, register(row, mark));
     svg.append(mark);
+    return { row, stripe, highlight, caption, detail, interval, ends, dot, amount };
   });
+  observePlotWidth(svg, width => {
+    const start = fullLabelWidth || Math.floor(width * .46);
+    const end = width - 76;
+    x.range([start, end]);
+    svg.setAttribute('width', width);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    backdrop.setAttribute('width', width);
+    separator.setAttribute('x2', width - 8);
+    for (const label of [intervalHeading, axisTitle]) label.setAttribute('x', (start + end) / 2);
+    deltaHeading.setAttribute('x', width - 12);
+    for (const { value, line, label } of ticks) {
+      line.setAttribute('x1', x(value));
+      line.setAttribute('x2', x(value));
+      label.setAttribute('x', x(value));
+    }
+    for (const { row, stripe, highlight, caption, detail, interval, ends, dot, amount } of marks) {
+      const [input, context] = sensitivityInputLabel(row.name, row.kind);
+      if (full) caption.textContent = row.name;
+      else fitPlotText(caption, input, start - 22);
+      fitPlotText(detail, full ? row.kind : context, start - 22);
+      stripe.setAttribute('width', width - 8);
+      highlight.setAttribute('width', width - 8);
+      interval.setAttribute('x1', x(row.low));
+      interval.setAttribute('x2', x(row.high));
+      for (const [index, endpoint] of [row.low, row.high].entries()) {
+        ends[index].setAttribute('x1', x(endpoint));
+        ends[index].setAttribute('x2', x(endpoint));
+      }
+      dot.setAttribute('cx', x(row.delta));
+      amount.setAttribute('x', width - 12);
+    }
+    svg.dispatchEvent(new Event('plot-resized'));
+  }, Math.max(660, fullLabelWidth + 350));
   return svg;
 }
 
@@ -11523,7 +11770,7 @@ function openTraversal(kind, existing) {
     if (running.job) cancelTraversal(running);
   });
   stop.disabled = true;
-  const status = node('p', 'muted');
+  const status = node('p', 'muted traversal-status');
   status.setAttribute('aria-live', 'polite');
   controls.append(settingsField('Engine cutoff (%)', cutoff),
     settingsField('Adjust by', mode), settingsField('Target', target), settingsField('Color by', color), settingsField('Aggregate plot by', aggregate), submit, stop);
@@ -11553,7 +11800,15 @@ function openTraversal(kind, existing) {
     const table = content.querySelector('.traversal-tree-table');
     if (table) {
       table.scrollLeft = active.tableScroll ?? 0;
-      table.addEventListener('scroll', () => { active.tableScroll = table.scrollLeft; });
+      table.scrollTop = active.tableScrollTop ?? 0;
+      table.addEventListener('scroll', () => {
+        active.tableScroll = table.scrollLeft;
+        active.tableScrollTop = table.scrollTop;
+      });
+      if (active.revealVisit !== undefined) {
+        table.querySelector(`[data-tree-visit="${active.revealVisit}"]`)?.scrollIntoView({ block: 'nearest' });
+        delete active.revealVisit;
+      }
     }
     if (focusAction) {
       const visit = content.querySelector(`[data-tree-visit="${focused.dataset.treeVisit}"]`);
@@ -11570,10 +11825,7 @@ function openTraversal(kind, existing) {
         content.querySelector(`[data-sankey-focus="process:${active.selected}"], [data-result-focus="sankey-row-${active.selected}"]`);
       target?.focus({ preventScroll: true });
     }
-    const partial = task.partial ? ' · Partial traversal' : '';
-    if (!submit.disabled) {
-      status.textContent = `${active.included.size} shown · ${task.all.nodes.length} calculated${partial}`;
-    }
+    if (!submit.disabled) status.textContent = task.partial ? 'Partial traversal' : '';
   };
   const watch = running => {
     submit.disabled = true;
@@ -11680,7 +11932,7 @@ function newTraversalState(result, previous) {
     showPlot: previous?.showPlot ?? true, showTable: previous?.showTable ?? true,
     presentation: previous?.presentation ?? { direction: 'vertical', flows: true, absolute: true, relative: true },
     viewports: previous?.viewports ?? new Map(), showMinimap: previous?.showMinimap ?? false,
-    tableScroll: previous?.tableScroll ?? 0 };
+    tableScroll: previous?.tableScroll ?? 0, tableScrollTop: previous?.tableScrollTop ?? 0 };
 }
 
 function traversalNetworkControls(presentation, render) {
@@ -11796,10 +12048,29 @@ function traversalPaths(graph) {
 function signedImpactGlyph(value, scale) {
   const ends = [scale(0), scale(value)];
   const svg = svgNode('svg', { class: 'branch-impact', width: 78, height: 13, viewBox: '0 0 78 13', 'aria-hidden': true });
-  svg.append(svgNode('line', { x1: ends[0], x2: ends[0], y1: 1, y2: 12, stroke: 'var(--edge)' }),
+  svg.append(svgNode('rect', { x: 1, y: 3, width: 76, height: 7, rx: 3, fill: 'var(--edge)', opacity: .35 }),
+    svgNode('line', { x1: ends[0], x2: ends[0], y1: 1, y2: 12, stroke: 'var(--muted)', opacity: .65 }),
     svgNode('rect', { x: Math.min(...ends), y: 3, width: Math.abs(ends[0] - ends[1]), height: 7, rx: 2,
       fill: value < 0 ? 'var(--negative-bar)' : 'var(--positive-bar)' }));
   return svg;
+}
+
+function compactTraversalExports(controls) {
+  const labels = {
+    'Download graph SVG': 'Graph SVG',
+    'Download graph PNG': 'Graph PNG',
+    'Copy graph image': 'Copy image',
+    'Download traversal CSV': 'Table CSV',
+    'Download traversal Excel': 'Table Excel',
+    'Copy traversal table': 'Copy table',
+  };
+  for (const action of controls.querySelectorAll('button')) {
+    const label = action.textContent;
+    if (!Object.hasOwn(labels, label)) continue;
+    action.setAttribute('aria-label', label);
+    action.title = label;
+    action.textContent = labels[label];
+  }
 }
 
 function branchProfilePlot(rows, extent, unit, selected) {
@@ -11817,8 +12088,9 @@ function branchProfilePlot(rows, extent, unit, selected) {
   const x = d3.scaleLinear().domain([-extent, extent]).range([0, 145]);
   rows.forEach(([row], index) => {
     const y = 37 + index * 24;
-    if (row.id === selected) {
-      svg.append(svgNode('rect', { y: y - 16, width, height: 24, fill: 'var(--active)' }));
+    if (row.id === selected || index % 2 === 0) {
+      svg.append(svgNode('rect', { y: y - 16, width, height: 24, fill: row.id === selected ? 'var(--active)' : 'var(--edge)',
+        opacity: row.id === selected ? 1 : .15 }));
     }
     svg.append(svgNode('text', { x: 8, y, fill: 'var(--ink)', 'xml:space': 'preserve' }, labels[index]));
     for (const [i, [, key]] of metrics.entries()) {
@@ -11836,7 +12108,7 @@ function branchProfilePlot(rows, extent, unit, selected) {
 }
 
 function traversalResults(result, state, render, expand, busy, source) {
-  const container = node('div', 'traversal-results');
+  const container = node('div', `traversal-results analysis-result-surface ${result.view === 'sankey' ? 'sankey-results' : 'tree-results'}`);
   const tree = result.view === 'tree';
   const branches = tree && state.plot === 'branches';
   const graph = state.useAll ? result.all : result.graph;
@@ -11892,8 +12164,13 @@ function traversalResults(result, state, render, expand, busy, source) {
   const quantity = (amount, unit) => amount == null ? '—' : [format.format(amount), unit].filter(Boolean).join(' ');
   const basename = safeFilename(`${source.setup}-${result.view}-case-${result.case + 1}`);
   const coverage = values => !result.score ? '—' : `${format.format(d3.sum(values, row => row.direct_emissions_score) / Math.abs(result.score) * 100)}%`;
-  const coverageLabel = `Displayed ${nodes.length} / calculated ${result.all.nodes.length} ${tree ? 'visits' : 'processes'} · Signed direct impact as % of score magnitude: ${coverage(nodes)} shown, ${coverage(result.all.nodes)} calculated`;
-  container.append(node('p', 'muted traversal-coverage', coverageLabel));
+  const metrics = resultMetrics([
+    [tree ? 'Displayed visits' : 'Displayed processes', `${nodes.length.toLocaleString()} of ${result.all.nodes.length.toLocaleString()} calculated`],
+    ['Displayed direct impact', coverage(nodes)],
+    ['Calculated direct impact', coverage(result.all.nodes)],
+  ], 'traversal-coverage');
+  metrics.append(node('span', 'muted result-metric-basis', 'Signed direct impact as a share of the result score magnitude.'));
+  container.append(metrics);
   if (linked.process) {
     const selected = node('div', 'result-inspector');
     selected.append(node('strong', '', contributorLabel(linked.process)));
@@ -11913,6 +12190,7 @@ function traversalResults(result, state, render, expand, busy, source) {
         if (!tree) state.included = new Set(result.all.nodes.filter(item => visibleActivities.has(item.activity_id)).map(item => item.id));
         for (const match of calculatedMatches) for (const id of calculatedPath(match.id)) state.included.add(id);
         state.selected = calculatedMatches.find(row => row.id === savedVisit)?.id ?? calculatedMatches[0].id;
+        if (tree) state.revealVisit = state.selected;
         render();
       }));
     }
@@ -11949,6 +12227,7 @@ function traversalResults(result, state, render, expand, busy, source) {
   });
   previous.disabled = !state.history.length;
   graphControls.append(previous);
+  let focusedLinks;
   if (tree) {
     const plot = node('select');
     plot.append(new Option('Branch rows', 'branches'), new Option('Vertical tiers', 'partition'), new Option('Horizontal tiers', 'horizontal'),
@@ -11958,8 +12237,16 @@ function traversalResults(result, state, render, expand, busy, source) {
     plot.addEventListener('change', () => { state.plot = plot.value; render(); });
     graphControls.append(settingsField('Plot', plot));
     if (branches && active) {
-      const path = displayPath(active.id).map(id => contributorLabel(graphNodes.get(id))).join(' → ');
-      container.append(node('p', 'traversal-path', `Visit ${active.id} · ${path}`));
+      const path = node('ol', 'traversal-crumbs');
+      for (const id of displayPath(active.id)) {
+        const item = graphNodes.get(id);
+        const crumb = node('li', '', [item.name || item.product, item.location].filter(Boolean).join(' · '));
+        crumb.title = contributorLabel(item);
+        path.append(crumb);
+      }
+      const selectedPath = node('div', 'traversal-path', node('strong', '', `Visit ${active.id}`));
+      selectedPath.append(path);
+      container.append(selectedPath);
     }
   } else {
     const scope = node('select');
@@ -11975,15 +12262,24 @@ function traversalResults(result, state, render, expand, busy, source) {
         const other = graphNodes.get(supplier ? edge.source_id : edge.target_id);
         const control = button(contributorLabel(other), () => select(other.id), 'text-button');
         control.dataset.resultFocus = `link-${active.id}-${other.id}-${supplier}`;
-        return [supplier ? 'Supplier' : 'Consumer', control,
-          quantity(edge.impact_cumulative, result.unit), quantity(edge.amount, edge.amount_unit)];
+        control.title = contributorLabel(other);
+        const direction = node('span', supplier ? 'sankey-link-supplier' : 'sankey-link-consumer', supplier ? 'Supplier' : 'Consumer');
+        const signed = node('span', edge.impact_cumulative < 0 ? 'avoided-impact' : '', quantity(edge.impact_cumulative, result.unit));
+        return [direction, control, signed, quantity(edge.amount, edge.amount_unit)];
       });
-      const impact = panel('Focused links', [node('p', 'muted', `Solved direct impact · ${quantity(active.direct_emissions_score, result.unit)}`),
+      const linkMetrics = resultMetrics([
+        ['Solved direct impact', quantity(active.direct_emissions_score, result.unit)],
+        ['Visible links', links.length.toLocaleString()],
+      ], 'sankey-link-metrics');
+      focusedLinks = panel('Focused links', [
+        node('p', 'sankey-focus-label', contributorLabel(active)), linkMetrics,
         links.length ? table(['Direction', 'Process', 'Signed path impact', 'Physical exchange'], links)
-          : node('p', 'muted', 'There are no visible links for this process.')]);
-      container.append(impact);
+          : node('p', 'empty sankey-no-links', 'Use Expand suppliers or Adjust to show links for this process.'),
+      ]);
+      focusedLinks.classList.add('sankey-link-inspector');
     }
   }
+  const layout = node('div', 'analysis-views traversal-workspace');
   const showFocusedSankey = !tree && state.sankeyScope === 'focus';
   if (state.showPlot && !branches && nodes.length && (!showFocusedSankey || active)) {
     const included = item => item.is_aggregate ? item.constituent_uids.every(id => state.included.has(id)) : state.included.has(item.click_uid);
@@ -12021,24 +12317,46 @@ function traversalResults(result, state, render, expand, busy, source) {
       .network-card text.secondary{fill:var(--muted);font-weight:400}.network-edge{fill:none}
       .network-edge:not([data-path-impact]){stroke:var(--muted)}
       .network-edge.waste{stroke:var(--negative-bar);stroke-dasharray:4 3}
-      .network-branch-control rect{fill:var(--surface);stroke:var(--edge)}.network-branch-control polygon{fill:var(--ink)}`;
+      .network-branch-control rect{fill:var(--surface);stroke:var(--edge)}.network-branch-control polygon{fill:var(--ink)}
+      .sankey-result-plot .network-card.selected rect:first-child{stroke:var(--accent);stroke-width:2.5px}`;
+    if (!tree) svg.classList.add('sankey-result-plot');
     graphControls.append(plotExports(`${basename}-graph`, svg, graphRules, 'Download graph', {
       background: true, copyLabel: 'Copy graph image',
       captions: [resultCaseContext(source, result.case), `${focus ? 'Focused process' : 'Traversal overview'} · ${plotNodes.length} nodes · ${plotEdges.length} links`],
     }));
-    const canvas = graphViewport(svg, state, !usePartition ? result.view : undefined);
-    if (focus) canvas.prepend(node('p', 'muted', `Focused graph · ${plotNodes.length} processes and ${plotEdges.length} links`));
-    if (!usePartition) canvas.prepend(traversalNetworkControls(state.presentation, render));
+    const canvas = graphViewport(svg, state, !usePartition ? result.view : undefined, Boolean(focus));
+    if (focus) canvas.prepend(node('p', 'muted sankey-graph-scope', `Focused graph · ${plotNodes.length} processes · ${plotEdges.length} links`));
+    if (!usePartition) {
+      const network = traversalNetworkControls(state.presentation, render);
+      if (tree) canvas.prepend(network);
+      else canvas.append(network);
+    }
     const legend = traversalLegend((result.options?.color || 'direct') === 'direct', !usePartition);
-    if (legend.children.length) canvas.prepend(legend);
-    container.append(panel(result.view === 'tree' ? 'Contribution plot' : 'Unique-process Sankey', canvas, graphControls));
+    if (legend.children.length) {
+      if (tree) canvas.prepend(legend);
+      else canvas.append(legend);
+    }
+    compactTraversalExports(graphControls);
+    if (!tree) {
+      graphControls.classList.add('traversal-main-tools');
+      container.append(graphControls);
+    }
+    const graphPanel = panel(tree ? 'Contribution plot' : 'Unique-process Sankey', canvas, tree ? graphControls : undefined);
+    graphPanel.classList.add('traversal-graph-panel');
+    layout.append(graphPanel);
+    if (focusedLinks) {
+      layout.classList.add('analysis-views-split');
+      layout.append(focusedLinks);
+    }
+    container.append(layout);
     if (sankey) container.append(sankey.menu);
   } else {
-    container.append(graphControls);
+    if (!branches || !nodes.length || (!state.showTable && !state.showPlot)) container.append(graphControls);
     if (showFocusedSankey && !active) container.append(node('p', 'muted', 'Show the full overview or reveal the selected process.'));
   }
   if ((state.showTable || (branches && state.showPlot)) && nodes.length) {
     const controls = node('div', 'graph-controls');
+    if (branches) controls.append(...graphControls.children);
     const exportRows = async format => {
       const response = await fetch('/api/results/traversal/export', {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -12064,11 +12382,9 @@ function traversalResults(result, state, render, expand, busy, source) {
     for (const edge of edges) {
       if (!connections.has(edge.source_id)) connections.set(edge.source_id, edge);
     }
-    const columns = ['Process', 'Tier', 'Direct impact', 'Cumulative impact', 'Path impact', 'Incoming flow'];
-    if (tree) {
-      columns.splice(1, 0, 'Suppliers');
-      columns.push('Product', 'Location', 'Database', 'Direct impact (%)', 'Flow amount');
-    }
+    const columns = tree ? ['Process', 'Direct impact', 'Cumulative impact', 'Suppliers', 'Tier', 'Path impact', 'Incoming flow',
+      'Product', 'Location', 'Database', 'Direct impact (%)', 'Flow amount'] :
+      ['Process', 'Direct impact', 'Cumulative impact', 'Path impact', 'Tier', 'Incoming flow'];
     const showBranchPlot = branches && state.showPlot;
     const profileOnly = showBranchPlot && !state.showTable;
     const extent = showBranchPlot ? (d3.max(nodes, row => Math.max(Math.abs(row.direct_emissions_score || 0), Math.abs(row.cumulative_score || 0))) || 1) : 1;
@@ -12098,12 +12414,14 @@ function traversalResults(result, state, render, expand, busy, source) {
       const name = button(label, () => select(item.id), 'text-button');
       if (item.activity_id != null) name.dataset.contributorId = item.activity_id;
       name.setAttribute('aria-pressed', String(state.selected === item.id));
-      if (branches) name.style.marginInlineStart = `${Math.min(displayPath(item.id).length - 1, 5) * .65}rem`;
-      const row = [name, item.tier, metric(item.direct_emissions_score),
-        metric(item.cumulative_score), `${format.format(item.path_pct)}%`, quantity(connection?.amount, connection?.amount_unit)];
+      name.title = contributorLabel(item);
+      const directImpact = metric(item.direct_emissions_score);
+      const cumulativeImpact = metric(item.cumulative_score);
+      const path = `${format.format(item.path_pct)}%`;
+      const incoming = quantity(connection?.amount, connection?.amount_unit);
       if (!tree) {
         name.dataset.resultFocus = `sankey-row-${item.id}`;
-        return row;
+        return [name, directImpact, cumulativeImpact, path, item.tier, incoming];
       }
       name.dataset.treeAction = 'select';
       const branchActions = node('div', 'traversal-row-actions');
@@ -12121,10 +12439,18 @@ function traversalResults(result, state, render, expand, busy, source) {
         branchActions.append(control);
       }
       const direct = item.direct_pct == null ? '—' : `${format.format(item.direct_pct)}%`;
-      row.splice(1, 0, branchActions);
-      return [...row, item.product, item.location, item.database, direct, quantity(item.supply_amount, item.supply_unit)];
+      const branchLabel = branches ? node('div', 'branch-label', name) : name;
+      if (branches) {
+        const depth = Math.min(displayPath(item.id).length - 1, 5);
+        branchLabel.style.setProperty('--branch-depth', depth);
+        branchLabel.toggleAttribute('data-indented', depth > 0);
+        const provenance = [item.location, item.database].filter(Boolean).join(' · ');
+        if (provenance) branchLabel.append(node('small', 'muted', provenance));
+      }
+      return [branchLabel, directImpact, cumulativeImpact, branchActions, item.tier, path, incoming,
+        item.product, item.location, item.database, direct, quantity(item.supply_amount, item.supply_unit)];
     });
-    const profile = [0, 1, 3, 4];
+    const profile = [0, 1, 2, 3];
     const grid = profileOnly ? table(profile.map(index => columns[index]), rows.map(row => profile.map(index => row[index]))) : table(columns, rows);
     [...grid.querySelector('tbody').rows].forEach((row, index) => {
       const item = ordered[index];
@@ -12138,15 +12464,22 @@ function traversalResults(result, state, render, expand, busy, source) {
       grid.setAttribute('role', 'region');
       grid.setAttribute('aria-label', 'Contribution Tree table');
     }
-    container.append(panel(branches ? 'Contribution branches' : 'Process impacts', grid, controls));
+    const tablePanel = panel(branches ? 'Contribution branches' : 'Process impacts', grid, controls);
+    compactTraversalExports(controls);
+    tablePanel.classList.add('traversal-table-panel');
+    if (tree && layout.parentNode === container) {
+      layout.classList.add('analysis-views-split');
+      layout.append(tablePanel);
+    } else container.append(tablePanel);
   }
   return container;
 }
 
-function graphViewport(svg, state, networkView) {
+function graphViewport(svg, state, networkView, focused = false) {
   const { width, height } = svg.viewBox.baseVal;
   const direction = networkView && state.presentation.direction;
-  const plot = direction ? `network-${direction}` : state.plot;
+  const plot = direction ? `${focused ? 'focused' : 'network'}-${direction}` : state.plot;
+  const initial = !state.viewports.has(plot);
   const camera = state.viewports.get(plot) || { scale: 1,
     x: direction === 'vertical' ? 0.5 : 0, y: direction === 'horizontal' ? 0.5 : 0 };
   state.viewports.set(plot, camera);
@@ -12245,7 +12578,8 @@ function graphViewport(svg, state, networkView) {
   resize(camera.scale);
   requestAnimationFrame(() => {
     if (!viewport.isConnected) return;
-    position(camera.x, camera.y);
+    if (focused && initial) zoom(Math.max(0.65, Math.min(1, fitScale())), 0.5, 0.5);
+    else position(camera.x, camera.y);
     if (!overview) return;
     const layout = new ResizeObserver(() => {
       if (viewport.isConnected) sync();
@@ -12552,7 +12886,7 @@ async function runSetup(name, control, version, mode = 'standard') {
       job = await request(`job?id=${encodeURIComponent(job.id)}`);
     }
     if (project.revision !== origin.revision || viewSequence !== sequence) return;
-    if (job.state === 'complete') presentCalculation(job.result, job.id);
+    if (job.state === 'complete') presentCalculation(job.result, job.id, 'process');
     else if (job.state === 'failed') showMessage(job.error, true);
     else showMessage('Calculation cancelled.');
   } catch (error) {
@@ -12575,9 +12909,9 @@ function useCalculation(result, job) {
   calculation = calculations.get(job);
 }
 
-function presentCalculation(result, job) {
+function presentCalculation(result, job, section = 'scores') {
   useCalculation(result, job);
-  navigate('results');
+  resultSections.get(section)[1]();
   showMessage('');
 }
 

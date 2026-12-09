@@ -26,7 +26,7 @@ To reorder a table, drag a handle above or below another row. To move several ro
 
 Open **Reference flow table options** or **Impact category table options** to filter by column, group matching rows, or show and hide columns. A composite demand appears when one of its entries matches all filters, and the whole demand stays together. Grouping changes the display. Moving a row changes the saved setup order.
 
-Select **Run calculation** to calculate the included reference flows and impact categories and open Results.
+Select **Run calculation** to calculate the included reference flows and impact categories. The completed run opens in **Process contributions**, where you can see the case score and signed ranking.
 
 If another tab saves changes to the setup, reopen it to review the new reference flows and impact categories before running it.
 
@@ -54,7 +54,7 @@ In **LCA scores**, choose the comparison and switch between the table and plot. 
 
 In **LCA scores**, choose a **Score to open**, then select **Open this result** to inspect its contributions. In **Inventory**, use the displayed scenario and choose the reference flow and impact category for the handoff. Browsing a comparison or changing its settings leaves the shared case as it was.
 
-**Elementary flow contributions** and **Process contributions** start with a signed ranking and the full filtered table. Bars extend from zero in the direction of each contribution, ordered by impact magnitude. Coverage uses the sum of absolute impacts in the filtered rows. The plot reports omitted positive and avoided contributions separately. **Values → Share of displayed absolute total** expresses each signed value as a percentage of that same magnitude. Image exports include the plotted ranks and their case. Table exports include every filtered row across all pages.
+**Elementary flow contributions** and **Process contributions** start with a signed ranking and the full filtered table. The chart and table sit side by side when the Results pane is wide enough. The table shows the impact value and unit beside each contributor name. Bars extend from zero in the direction of each contribution, ordered by impact magnitude. Coverage uses the sum of absolute impacts in the filtered rows. The plot reports omitted positive and avoided contributions separately. **Values → Share of displayed absolute total** expresses each signed value as a percentage of that same magnitude. Image exports include the plotted ranks and their case. Table exports include every filtered row across all pages.
 
 Select a mark or a contributor name to inspect its provenance. From **Process contributions**, use **Follow in Contribution Tree** or **Follow in Sankey** to carry the exact process to that view. When several Tree visits use that process, the Tree highlights the visible matches and remembers the visit you chose. Use **Reveal selected process** to show matches already calculated and the paths to them. If the process has yet to be reached, change the traversal cutoff or target and select **Adjust**.
 
@@ -66,9 +66,9 @@ Contribution comparisons rank each contributor by the mean of its squared values
 
 Use **Settings → Appearance → Plot palette** to change series colors in score comparisons, contribution comparisons, Monte Carlo, and Sensitivity Analysis. The selected colors are included in chart downloads.
 
-**Contribution Tree** starts with **Branch rows**. Each visit has its own row and path. Direct and cumulative impact bars share a signed scale, so you can compare them across branches. Choose a different **Plot** to see a tier diagram, sunburst, treemap, or network. Traversal tables export the visible visits and selected row.
+**Contribution Tree** starts with **Branch rows**. Each visit has its own row, with its direct and cumulative impact beside the process name. The bars share a signed scale, and selecting a row shows that visit’s path above the table. Choose a different **Plot** to see a tier diagram, sunburst, treemap, or network. Traversal tables export the visible visits and selected row.
 
-**Sankey** starts with the **Focused process** and its shown suppliers and consumers. The link table distinguishes the process’s solved direct impact, each link’s signed path impact, and the amount and unit of the physical exchange. Use **Full overview** to see the full displayed network or to plot aggregated processes. Both views report how much of the traversal is displayed and how much has been calculated.
+**Sankey** starts with the **Focused process** and its shown suppliers and consumers. In a wide Results pane, the link inspector sits next to the graph. It distinguishes the process’s solved direct impact, each link’s signed path impact, and the amount and unit of the physical exchange. Use **Full overview** to see the full displayed network or to plot aggregated processes. Both views report how much of the traversal is displayed and how much has been calculated.
 
 Both views start at the reference flow. Use **Adjust** to show a tier depth, filter by minimum path impact, or seek a cumulative share of direct impact. Changing the policy sets its default target. Sankey counts the solved direct impact of each unique process toward cumulative coverage.
 
@@ -90,7 +90,7 @@ The table gives each visit its own row, with product, location, database, and di
 
 Run **Monte Carlo** with at least one source of uncertainty, then open **Sensitivity Analysis** and select a completed simulation. The picker shows simulations from the current calculation run and scenario. The shared case supplies the reference flow and impact category. From a Monte Carlo result, **Open in Sensitivity Analysis** opens the exact simulated case.
 
-In **Monte Carlo**, use **Display** to compare score distributions across reference flows, isolate one distribution, or inspect and copy scores from individual iterations. **Sensitivity Analysis** shows delta estimates as points with horizontal confidence intervals. Select a point or table row to inspect its uncertainty and provenance. A source action is available when the report identifies the exact process or elementary flow. Use **Maximum inputs in plot** to change the image scope. The table and data downloads retain all inputs.
+In **Monte Carlo**, use **Display** to compare score distributions across reference flows, isolate one distribution, or inspect and copy scores from individual iterations. **Sensitivity Analysis** shows delta estimates as points with horizontal confidence intervals. In a wide Results pane, the chart sits next to the input table, which shows the estimate and interval half-width beside each input name. Select a point or table row to inspect its uncertainty and provenance. A source action is available when the report identifies the exact process or elementary flow. Use **Maximum inputs in plot** to change the image scope. The table and data downloads retain all inputs.
 
 Within the Results view, Sensitivity Analysis restores a completed report when you return to the same case, simulation, and cutoffs. The report displays the simulation, scenario, iterations, seed, uncertainty sources, and cutoffs. Use **Jobs** to reopen a report after reloading the browser. The plot filename includes the input limit used for that chart.
 
