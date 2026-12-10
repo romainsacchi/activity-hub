@@ -107,11 +107,8 @@ def _package(config):
             )
             engine.lci(show_progress=False, attribute_to_roots=False)
             impacts = engine.lcia(methods=config["methods"], show_progress=False)
-            # Sum across activities before computing the sparse arrays. The full
-            # activity-by-flow inventory can be substantially larger than its
-            # flow-by-year totals, even for one reference flow.
-            inventory = engine.inventory.sum(dim="activity")
-            impacts = impacts.sum(dim="activity")
+            inventory = _sum_trails_activities(engine.inventory)
+            impacts = _sum_trails_activities(impacts)
             year = str(config["year"])
             flows = engine.biosphere_indices.get(year, {})
             selected = set(config["methods"])
@@ -215,6 +212,14 @@ def _pathways(config, path, info, legacy):
         "tables": [_xarray_table("Scenario results", engine.lca_results, "impact")],
         "parquet": engine.export_results(str(Path.cwd() / "pathways-results")),
     }
+
+
+def _sum_trails_activities(array):
+    import numpy as np
+
+    # Dispatch the NaN-aware reduction directly to the backing array. Xarray's
+    # default sum broadcasts a zero-filled array for Dask-backed sparse data.
+    return array.reduce(np.nansum, dim="activity")
 
 
 def _xarray_table(title, array, value_name, labels=None):

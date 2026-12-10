@@ -4,6 +4,30 @@ from pathlib import Path
 import pytest
 
 
+def test_trails_totals_reduce_sparse_chunks_without_broadcasting():
+    import numpy as np
+    import xarray as xr
+
+    dask = pytest.importorskip("dask.array")
+    sparse = pytest.importorskip("sparse")
+    from activity_browser.bwutils.workspace_scenarios import _sum_trails_activities
+
+    block = sparse.COO([[1, 2, 3, 4], [1, 1, 1, 2], [0, 0, 0, 1]],
+                       [1.5, np.nan, 3.0, -2.5], shape=(16, 32, 2))
+    chunk = dask.from_array(block, chunks=block.shape)
+    inventory = xr.DataArray(dask.concatenate([chunk, chunk], axis=0),
+                             dims=("activity", "flow", "year"), coords={"year": [2030, 2031]})
+
+    totals = _sum_trails_activities(inventory)
+    assert totals.dims == ("flow", "year")
+    assert totals.coords["year"].values.tolist() == [2030, 2031]
+    assert not any(layer.startswith(("where-", "zeros_like-")) for layer in totals.data.dask.layers)
+    result = totals.data.compute(scheduler="synchronous")
+    assert result.nnz == 2
+    assert result[1, 0] == 9
+    assert result[2, 1] == -5
+
+
 def test_premise_pathways_mapping_keeps_activities_and_restores_diagnostics(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
