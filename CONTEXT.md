@@ -74,6 +74,10 @@ _Avoid_: the functional flow refers to one or several flows in the context of a 
 ### Reference flow
 This is the flow for which an LCA calculation is done in the Calculation Setup (upper section). It defines the output of a product system (or input to in case of waste treatment). It can be largely seen as a synonym for functional unit. We prefer the term reference flow in the Calculation Setup as not every flow listed there always needs to be the functional unit of the LCA a practitioner is conducting.
 
+### One-off reference flow
+
+A **Reference flow** defined for one assessment by an exact product or waste provider and a quantity. Its inputs belong to the assessment itself.
+
 ### Product / reference product
 
 A functional output of a process; can be used as a functional unit in a calculation setup. Multifunctional activities may have multiple products. On functional_sqlite, products are distinct nodes (`type=product`). On sqlite, a `processwithreferenceproduct` whose production amount is non-negative plays this role.
@@ -120,7 +124,27 @@ _Avoid_: one-shot, bw2io native (as a product name), AB impact-category file
 
 ### Characterization factor (CF)
 
-A factor that converts an elementary flow amount into an impact-category score for a given method.
+A factor that converts a flow amount into a contribution to an impact-category score under an LCIA method. In edges, a factor can apply to a biosphere or technosphere exchange and depend on attributes of either endpoint.
+
+### Applied characterization factor
+
+The **Characterization factor** evaluated for a particular exchange in an edges assessment.
+
+### Consumer geography and supplier geography
+
+The locations recorded for the consuming process and the supplying Activity of an exchange, respectively. An exchange can carry either or both locations.
+
+### Method-weighted country breakdown
+
+The country contributions that edges reports for a weighted geographic fallback. Their impacts reconcile to the original aggregate contribution.
+
+### Unmatched exchange
+
+An exchange in an edges assessment for which the method did not apply a **Characterization factor**.
+
+### Unmapped geography
+
+An assessment location that cannot be placed on the current map. Its exchange records and any scored impact remain part of the assessment.
 
 ### LCA / Multi-LCA
 

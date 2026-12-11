@@ -11,6 +11,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 from io import BytesIO, StringIO
 from pathlib import Path
 from threading import Thread
@@ -5475,6 +5476,7 @@ def inventory_upload_fixture(url, context, extension, archive):
     return complete_job(url, f"/api/database/import/upload-job?{query}", upload=archive)["result"]["report"]
 
 
+@pytest.mark.skipif(find_spec("edges") is None, reason="edges is unavailable for this interpreter")
 def test_edges_reopens_original_assessment_and_relinks_by_digest(browser_session):
     url, env = browser_session
     context = select_project(url)
@@ -5526,8 +5528,12 @@ def test_edges_reopens_original_assessment_and_relinks_by_digest(browser_session
     job = complete_job(url, f"/api/workspace/edges/upload?{query}", upload=json.dumps(method).encode())
     composite, unmatched = job["result"]["results"]
     assert composite["score"] == pytest.approx(24) and composite["unit"] == "kg equivalent"
-    assert {row[2]: row[-2:] for row in composite["audit"]} == {"CH": [8, 24], "FR": [None, None]}
-    assert unmatched["score"] == 0 and all(row[4] is None for row in unmatched["audit"])
+    audit = composite["geographicAudit"]
+    by_location = {audit["nodes"][consumer]["location"]: (factor, impact)
+                   for _, consumer, _, factor, impact, _ in audit["inventory"]}
+    assert by_location == {"CH": (8, 24), "FR": (None, None)}
+    assert job["result"]["defaultGeography"] == "consumer"
+    assert unmatched["score"] == 0 and all(row[3] is None for row in unmatched["geographicAudit"]["inventory"])
     assert job["result"]["version"] == readiness["result"]["version"]
     identifier = job["result"]["output"]
     report_query = urlencode({**context, "id": identifier})
@@ -5554,6 +5560,175 @@ def test_edges_reopens_original_assessment_and_relinks_by_digest(browser_session
         assert not next(item for item in json.load(reply)["outputs"] if item["id"] == identifier)["missing"]
     with browser_request(url, f"/api/output?id={identifier}") as reply:
         assert json.load(reply) == reopened
+    with browser_request(url, "/api/activity/manage", {
+        **context, "operation": "delete", "id": quarry["id"], "confirmed": True,
+    }):
+        pass
+    capture_lookup = urlencode({**context, "id": capture["id"]})
+    with browser_request(url, f"/api/workspace/edges/capture?{capture_lookup}") as reply:
+        changed = json.load(reply)["rows"]
+    assert changed[0]["missingProviderIds"] == [str(quarry["id"])]
+    assert changed[0]["entries"] == capture["rows"][0]["entries"]
+    assert changed[1] == capture["rows"][1]
+    with pytest.raises(HTTPError) as rejected:
+        browser_request(url, "/api/workspace/edges", {**context, "handoff": capture["id"], "rows": [0, 1], "reviewed": True})
+    with rejected.value as reply:
+        assert reply.code == 409 and json.load(reply)["code"] == "edges-unresolved-providers"
+    remaining = urlencode({**context, "handoff": capture["id"], "rows": "[1]", "reviewed": "true", "filename": "dust.json"})
+    valid = complete_job(url, f"/api/workspace/edges/upload?{remaining}", upload=json.dumps(method).encode())
+    assert [result["score"] for result in valid["result"]["results"]] == [unmatched["score"]]
+
+
+@pytest.mark.skipif(find_spec("edges") is None, reason="edges is unavailable for this interpreter")
+def test_edges_runs_one_off_reference_without_saving_a_setup(browser_session):
+    url, env = browser_session
+    subprocess.run([sys.executable, "-c", """
+import bw2data as bd
+bd.projects.set_current('Alpine materials')
+dust = bd.get_node(key=('biosphere', 'dust'))
+dust['location'] = 'DE'
+dust.save()
+"""], env=env, check=True, capture_output=True, timeout=15)
+    context = select_project(url)
+    with browser_request(url, "/api/activities?database=inventory") as reply:
+        [quarry] = json.load(reply)["activities"]
+    with browser_request(url, "/api/project") as reply:
+        original = json.load(reply)["setups"]
+    with browser_request(url, "/api/workspace/edges/capture", {
+        **context, "reference": {"id": quarry["id"], "amount": 2},
+    }) as reply:
+        capture = json.load(reply)
+    assert capture["setup"] is None
+    [entry] = capture["rows"][0]["entries"]
+    assert (entry["id"], entry["amount"], entry["location"]) == (str(quarry["id"]), 2, "CH")
+    factor = 3.5e-16
+    method = {"name": "Local dust", "unit": "kg equivalent", "strategies": ["map_exchanges"],
+              "exchanges": [{"supplier": {"name": "Mineral dust", "location": "DE", "matrix": "biosphere"},
+                             "consumer": {"matrix": "technosphere"}, "value": factor}]}
+    query = urlencode({**context, "handoff": capture["id"], "rows": "[0]", "reviewed": "true", "filename": "dust.json"})
+    route = f"/api/workspace/edges/upload?{query}"
+    content = json.dumps(method).encode()
+    gate = Path(env["ACTIVITY_HUB_TEST_JOB_GATE"])
+    gate.touch()
+    try:
+        with browser_request(url, route, upload=content) as reply:
+            first = json.load(reply)
+        assert first["state"] == "running"
+        with browser_request(url, "/api/job/cancel", {"id": first["id"]}):
+            pass
+        assert wait_for_job(url, first["id"])["state"] == "cancelled"
+        with browser_request(url, route, upload=content) as reply:
+            second = json.load(reply)
+        assert second["state"] == "running"
+        select_project(url, "Archive")
+    finally:
+        gate.unlink()
+    job = wait_for_job(url, second["id"])
+    assert job["state"] == "complete", job["error"]
+    report_address = f"/api/output?id={job['result']['output']}"
+    with pytest.raises(HTTPError, match="400"):
+        browser_request(url, report_address)
+    context = select_project(url)
+    [result] = job["result"]["results"]
+    assert job["result"]["defaultGeography"] == "supplier"
+    [exchange] = result["geographicAudit"]["inventory"]
+    supplier = result["geographicAudit"]["nodes"][exchange[0]]
+    assert (supplier["location"], supplier["geometry"], supplier["unit"]) == ("DE", "DE", "kilogram")
+    assert exchange[3:5] == [factor, 3 * factor]
+    assert result["score"] == pytest.approx(3 * factor, abs=0, rel=1e-15)
+    with browser_request(url, report_address) as reply:
+        assert json.load(reply)["provenance"]["Reference flows"][0]["entries"] == [entry]
+    with browser_request(url, "/api/project") as reply:
+        assert json.load(reply)["setups"] == original
+    with browser_request(url, "/api/activity/manage", {
+        **context, "operation": "delete", "id": quarry["id"], "confirmed": True,
+    }):
+        pass
+    capture_lookup = urlencode({**context, "id": capture["id"]})
+    with browser_request(url, f"/api/workspace/edges/capture?{capture_lookup}") as reply:
+        [row] = json.load(reply)["rows"]
+    assert row["missingProviderIds"] == [entry["id"]]
+    assert row["error"] == "Captured providers no longer exist (Stone quarry)."
+    with browser_request(url, "/api/jobs") as reply:
+        before = json.load(reply)["jobs"]
+    query = urlencode({**context, "handoff": capture["id"], "rows": "[0]", "reviewed": "true", "filename": "dust.json"})
+    with pytest.raises(HTTPError) as rejected:
+        browser_request(url, f"/api/workspace/edges/upload?{query}", upload=content)
+    with rejected.value as reply:
+        assert reply.code == 409 and json.load(reply)["code"] == "edges-unresolved-providers"
+    with browser_request(url, "/api/jobs") as reply:
+        assert json.load(reply)["jobs"] == before
+
+
+@pytest.mark.skipif(find_spec("edges") is None, reason="edges is unavailable for this interpreter")
+def test_edges_reconciles_weighted_consumer_geography(browser_session):
+    url, _ = browser_session
+    context = select_project(url)
+    with browser_request(url, "/api/activities?database=inventory") as reply:
+        [quarry] = json.load(reply)["activities"]
+    with browser_request(url, "/api/activity/manage", {**context, "operation": "edit", "id": quarry["id"], "location": "RER"}):
+        pass
+    with browser_request(url, "/api/workspace/edges/capture", {
+        **context, "reference": {"id": quarry["id"], "amount": 2},
+    }) as reply:
+        capture = json.load(reply)
+    method = {"name": "Weighted dust", "unit": "kg equivalent", "strategies": ["map_exchanges", "map_aggregate_locations"],
+              "exchanges": [{"supplier": {"name": "Mineral dust", "operator": "equals", "matrix": "biosphere"},
+                             "consumer": {"location": country, "matrix": "technosphere"}, "value": factor, "weight": weight}
+                            for country, factor, weight in [("FR", 4, 1), ("DE", 8, 3)]]}
+    query = urlencode({**context, "handoff": capture["id"], "rows": "[0]", "reviewed": "true", "filename": "weighted.json"})
+    job = complete_job(url, f"/api/workspace/edges/upload?{query}", upload=json.dumps(method).encode())
+    [result] = job["result"]["results"]
+    audit = result["geographicAudit"]
+    [(supplier, consumer, amount, factor, impact, split)] = audit["inventory"]
+    assert audit["nodes"][consumer]["location"] == "RER" and audit["nodes"][consumer]["geometry"] is None
+    assert audit["nodes"][supplier]["unit"] == "kilogram"
+    assert (amount, factor, impact, result["score"]) == pytest.approx((3, 7, 21, 21))
+    countries = {location: (weighted_factor / share, amount * weighted_factor)
+                 for location, _, share, weighted_factor in audit["splits"][split]}
+    assert countries == {"FR": (4, 3), "DE": (8, 18)}
+    assert sum(impact for _, impact in countries.values()) == pytest.approx(result["score"])
+
+
+@pytest.mark.skipif(find_spec("edges") is None, reason="edges is unavailable for this interpreter")
+def test_edges_retains_supplier_consumer_pairs_and_signed_and_zero_factors(browser_session):
+    url, _ = browser_session
+    context = select_project(url)
+    with browser_request(url, "/api/activities?database=inventory") as reply:
+        [quarry] = json.load(reply)["activities"]
+    for geography in ("DE", "FR"):
+        with browser_request(url, "/api/activity/manage", {
+            **context, "operation": "create", "database": "inventory", "type": "process",
+            "name": f"Supplier {geography}", "location": geography, "unit": "kilogram",
+        }) as reply:
+            supplier = json.load(reply)
+        with browser_request(url, "/api/flow/manage", {
+            **context, "operation": "create", "activity": quarry["id"], "provider": supplier["id"],
+            "type": "technosphere", "amount": 2,
+        }):
+            pass
+    with browser_request(url, "/api/workspace/edges/capture", {
+        **context, "reference": {"id": quarry["id"], "amount": 1},
+    }) as reply:
+        capture = json.load(reply)
+    method = {"name": "Signed supplier factors", "unit": "kg equivalent", "strategies": ["map_exchanges"],
+              "exchanges": [{"supplier": {"name": f"Supplier {country}", "location": country, "matrix": "technosphere"},
+                             "consumer": {"matrix": "technosphere"}, "value": factor}
+                            for country, factor in [("DE", -3), ("FR", 0)]]}
+    query = urlencode({**context, "handoff": capture["id"], "rows": "[0]", "reviewed": "true", "filename": "signed.json"})
+    job = complete_job(url, f"/api/workspace/edges/upload?{query}", upload=json.dumps(method).encode())
+    [result] = job["result"]["results"]
+    assert job["result"]["defaultGeography"] == "supplier"
+    audit = result["geographicAudit"]
+    nodes = audit["nodes"]
+    characterized = {(nodes[supplier]["location"], nodes[consumer]["location"]): (factor, impact)
+                     for supplier, consumer, _, factor, impact, _ in audit["inventory"] if factor is not None}
+    assert characterized == {("DE", "CH"): (-3, -6), ("FR", "CH"): (0, 0)}
+    assert result["score"] == pytest.approx(-6)
+
+    method["domestic_pairs"] = "zero"
+    paired = complete_job(url, f"/api/workspace/edges/upload?{query}", upload=json.dumps(method).encode())
+    assert paired["result"]["defaultGeography"] == "consumer"
 
 
 @pytest.mark.skipif(not os.environ.get("AB_TEST_CLIC_BROWSER"), reason="run with the Playwright browser fixture")

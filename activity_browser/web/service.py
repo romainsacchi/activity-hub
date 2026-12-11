@@ -21,6 +21,8 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/workspace-clic.js": ("workspace-clic.js", "text/javascript; charset=utf-8"),
     "/workspace-clic-comparison.js": ("workspace-clic-comparison.js", "text/javascript; charset=utf-8"),
+    "/workspace-edges.js": ("workspace-edges.js", "text/javascript; charset=utf-8"),
+    "/edges-boundaries.js": ("edges-boundaries.js", "text/javascript; charset=utf-8"),
     "/d3.js": (Path(__file__).parent.parent / "static/javascript/d3.js", "text/javascript; charset=utf-8"),
     "/icons/hub.png": (ICONS / "main/activityhub-slate-vermilion.png", "image/png"),
     "/icons/activity-browser.png": (ICONS / "main/activitybrowser.png", "image/png"),
@@ -668,7 +670,8 @@ class HubRequest(BaseHTTPRequestHandler):
 
                     values = self.request_data()
                     self.server.project.require_project(values.get("project"), values.get("revision"))
-                    data = capture_edges(self.server.project, values.get("setup"), expected_version=values.get("version"))
+                    data = capture_edges(self.server.project, values.get("setup"),
+                                         expected_version=values.get("version"), reference=values.get("reference"))
                 case "POST", "/api/workspace/edges":
                     from .workspaces import start_edges
 

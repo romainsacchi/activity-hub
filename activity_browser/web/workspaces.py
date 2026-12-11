@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import bw2data as bd
 
+from activity_browser.bwutils.activity_metadata import activity_labels
 from activity_browser.bwutils.commontasks import get_fu_label, refresh_node, refresh_node_or_none
 from activity_browser.bwutils.lca_inputs import demand_as_product_ids
 from activity_browser.bwutils.workspace_outputs import file_identity, record_output
@@ -20,7 +21,7 @@ from activity_browser.bwutils.workspace_publication import (
 )
 from activity_browser.bwutils.workspace_resources import WORKSPACE_RESOURCES
 
-from .setups import details
+from .setups import demand_from_rows, details
 
 RUNTIMES = {"edges", "clic", "premise", "trails", "pathways", "shrecc"}
 CLIC_SEARCH_FIELDS = {
@@ -67,10 +68,20 @@ def probe(queue, tool):
     return queue.start("workspace", f"Check {tool}", {"tool": tool, "operation": "probe"}, snapshot=False)
 
 
-def capture_edges(session, name, *, expected_version=None):
-    setup = details(name, expected_version=expected_version)
+def capture_edges(session, name, *, expected_version=None, reference=None):
+    if reference is None:
+        demands = details(name, expected_version=expected_version)["demands"]
+    else:
+        if name is not None or not isinstance(reference, dict):
+            raise ValueError("Choose either a calculation setup or a one-off reference flow.")
+        demand = demand_from_rows([reference])
+        (key, amount), = demand.items()
+        item = activity_labels([key])[key]
+        entry = {field: item[field] or "" for field in ("name", "database", "product", "location", "unit", "type")}
+        entry.update(id=str(item["id"]), amount=amount)
+        demands = [{"active": True, "entries": [entry]}]
     rows = []
-    for index, row in enumerate(setup["demands"]):
+    for index, row in enumerate(demands):
         if not row["active"]:
             continue
         captured = {"index": index, "label": f"Row {index + 1}", "entries": row["entries"], "error": ""}
@@ -93,29 +104,56 @@ def capture_edges(session, name, *, expected_version=None):
     return captured_edges(session, identifier)
 
 
+def _revalidate_edges_rows(rows):
+    named_ids = {int(entry["id"]) for row in rows if not row["error"] for entry in row["entries"]}
+    demand_ids = {identifier for row in rows if not row["error"] for identifier, _ in row["demand"]}
+    missing = {identifier for identifier in named_ids | demand_ids if refresh_node_or_none(identifier) is None}
+    if not missing:
+        return rows
+
+    checked = []
+    for row in rows:
+        if not row["error"]:
+            providers = [entry for entry in row["entries"] if int(entry["id"]) in missing]
+            if providers:
+                names = ", ".join(entry["name"] or entry["product"] or entry["id"] for entry in providers)
+                row = {**row, "error": f"Captured providers no longer exist ({names}).",
+                       "missingProviderIds": [entry["id"] for entry in providers]}
+            elif any(identifier in missing for identifier, _ in row["demand"]):
+                row = {**row, "error": "The product or waste behind the captured provider no longer exists."}
+        checked.append(row)
+    return checked
+
+
 def captured_edges(session, identifier):
     handoff = get_handoff(session, identifier, "edges")
     if handoff is None:
         raise ValueError("This captured edges handoff is no longer available in the current Project session.")
-    rows = [{key: row[key] for key in ("index", "label", "entries", "error")} for row in handoff["rows"]]
+    rows = [
+        {key: row[key] for key in ("index", "label", "entries", "error", "missingProviderIds") if key in row}
+        for row in _revalidate_edges_rows(handoff["rows"])
+    ]
     return {"id": identifier, "setup": handoff["setup"], "rows": rows}
 
 
 def start_edges(session, values, upload=None):
+    from .project import ProjectConflict
+
     handoff = get_handoff(session, values.get("handoff"), "edges")
     if handoff is None:
-        raise ValueError("Capture and review the calculation setup's reference flows first.")
+        raise ValueError("Capture and review the reference flows first.")
     selection = values.get("rows", [])
     if (not isinstance(selection, list) or any(type(index) is not int for index in selection)
             or not set(selection) <= {row["index"] for row in handoff["rows"]}):
         raise TypeError("Choose reference-flow rows for the assessment.")
-    rows = [row for row in handoff["rows"] if row["index"] in selection]
+    rows = _revalidate_edges_rows([row for row in handoff["rows"] if row["index"] in selection])
     if any(row["error"] for row in rows):
-        raise ValueError("Refresh the handoff or deselect each unresolved row.")
+        raise ProjectConflict("Review the unresolved reference-flow rows before running.", "edges-unresolved-providers")
     if not rows or values.get("reviewed") is not True:
         raise ValueError("Review the selected providers before starting the assessment.")
     project_dir = Path(bd.projects.dir)
     project_record = bd.projects.dataset.id
+    title = handoff["setup"] or "One-off reference flow"
     request = {"tool": "edges", "operation": "run", "rows": rows}
     method_name = values.get("filename", "Regionalized method")
     if upload is None:
@@ -142,14 +180,15 @@ def start_edges(session, values, upload=None):
         if not ProjectDataset.get_or_none(id=project_record, name=project_name):
             raise ValueError("The originating Project was removed during the assessment.")
         result["method"] = method_name
-        record = record_output(project_dir, title=f"{handoff['setup']} · edges", workspace="edges", kind="Regionalized assessment",
+        source = {"Calculation setup": handoff["setup"]} if handoff["setup"] else {"Input source": title}
+        record = record_output(project_dir, title=f"{title} · edges", workspace="edges", kind="Regionalized assessment",
                                version=result["version"], project_name=project_name, result=result,
-                               provenance={"Calculation setup": handoff["setup"], "Characterization method": method_name,
+                               provenance={**source, "Characterization method": method_name,
                                            "Method SHA-256": request["method sha256"],
                                            "Reference flows": [{"label": row["label"], "entries": row["entries"]} for row in rows]})
         result["output"] = record.record_id
 
-    return session.jobs.start("workspace", f"edges · {handoff['setup']}", request, prepare=prepare, finalize=finalize)
+    return session.jobs.start("workspace", f"edges · {title}", request, prepare=prepare, finalize=finalize)
 
 
 def pending_clic():

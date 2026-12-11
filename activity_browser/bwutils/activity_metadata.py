@@ -102,7 +102,7 @@ def read_secondary_metadata(filepath, database, fields, *, keys=None):
     return pd.DataFrame(records, columns=fields, index=index)
 
 
-def activity_labels(identifiers):
+def activity_labels(identifiers, *, raw_fields=()):
     """Read labels and their linked processor keys in batches by Activity key or ID."""
     from bw2data.backends import sqlite3_lci_db
 
@@ -118,8 +118,9 @@ def activity_labels(identifiers):
         return {}
     primary = pd.concat(batches)
     primary = primary[~primary.index.duplicated()]
-    secondary = read_secondary_metadata(sqlite3_lci_db._filepath, None, ["unit", "processor"], keys=primary.index.tolist())
-    labels = primary.join(secondary).astype(object)
+    fields = list(dict.fromkeys(("unit", "processor", *raw_fields)))
+    secondary = read_secondary_metadata(sqlite3_lci_db._filepath, None, fields, keys=primary.index.tolist())
+    labels = primary.assign(**{field: secondary[field] for field in fields}).astype(object)
     rows = labels.where(labels.notna(), None).to_dict(orient="index")
     rows.update({row["id"]: row for row in rows.values()})
     return rows

@@ -1,4 +1,5 @@
 import { openClic as showClic } from './workspace-clic.js';
+import { edgesExplorer } from './workspace-edges.js';
 
 const root = document.documentElement;
 const view = document.querySelector('#view');
@@ -2144,7 +2145,7 @@ function workspaceLinks(item) {
 
 const workspaceDescriptions = {
   'Activity Browser': 'Edit inventories, set up calculations, and explore LCA results.',
-  edges: 'Assess a calculation setup with regionalized impact categories.',
+  edges: 'Run a regionalized assessment and explore impacts and factors by geography.',
   CLIC: 'Find published datasets and import a reviewed inventory into your Project.',
   Premise: 'Build future inventories and export scenario packages for TRAILS or Pathways.',
   TRAILS: 'Calculate when exchanges and impacts occur for a selected reference flow.',
@@ -2198,8 +2199,22 @@ function openEdges(selectedSetup, initial = {}) {
   const projectName = project.project;
   const { page, restored, state } = liveWorkspace('edges', subtitle, 'edges',
     { setup: selectedSetup, capture: initial.id, rows: initial.rows?.join(','), project: selectedSetup || initial.id ? projectName : undefined });
-  if (restored) return;
+  if (restored) {
+    if (initial.showSetup) state.showSetup();
+    return;
+  }
   const form = node('form', 'project-form');
+  const source = node('select');
+  source.append(new Option('Saved calculation setup', 'setup'), new Option('One-off reference flow', 'reference'));
+  const [picker, provider, providerQuery] = activityPicker('products', 'Product or waste', { preserveSelection: true });
+  const amount = node('input');
+  amount.type = 'number';
+  amount.step = 'any';
+  amount.value = '1';
+  const oneOff = node('div', 'results-stack', picker);
+  oneOff.append(settingsField('Reference-flow amount', amount),
+    button('Review reference flow', () => capture({ reference: { id: provider.value, amount: amount.valueAsNumber } })));
+  oneOff.hidden = true;
   const setupField = node('div', 'project-form');
   const setup = projectChoice(setupField, 'Calculation setup', 'setup', 'Choose a calculation setup');
   if (selectedSetup) setup.value = selectedSetup;
@@ -2209,18 +2224,25 @@ function openEdges(selectedSetup, initial = {}) {
   let handoff;
   let latestCapture = 0;
   let pendingCapture = false;
+  let setupAddress = state.address;
+  let resultAddress;
+  let section = 'setup';
+  const updateAddress = () => {
+    state.address = section === 'results' && resultAddress ? resultAddress : setupAddress;
+    if (page.isConnected) history.replaceState(null, '', state.address);
+  };
   const selected = new Map();
   const selectedRows = () => [...selected].filter(([, field]) => field.checked).map(([index]) => index);
   const saveHandoffAddress = () => {
     const params = new URLSearchParams({ workspace: 'edges' });
     if (handoff) {
-      params.set('setup', handoff.setup);
+      if (handoff.setup) params.set('setup', handoff.setup);
       params.set('capture', handoff.id);
       params.set('rows', selectedRows().join(','));
       params.set('project', page.isConnected ? project.project : projectName);
     }
-    state.address = `?${params}`;
-    if (page.isConnected) history.replaceState(null, '', state.address);
+    setupAddress = `?${params}`;
+    updateAddress();
   };
   const renderHandoff = (captured, rows) => {
     reference.replaceChildren();
@@ -2228,7 +2250,7 @@ function openEdges(selectedSetup, initial = {}) {
     handoff = captured;
     reviewed.checked = false;
     if (handoff) {
-      reference.append(node('p', 'muted', `Captured from ${handoff.setup}`));
+      reference.append(node('p', 'muted', handoff.setup ? `Captured from ${handoff.setup}` : 'Captured one-off reference flow'));
       for (const row of handoff.rows) {
         const [control, checkbox] = settingCheckbox(row.label, !row.error && (!rows || rows.includes(row.index)));
         checkbox.disabled = Boolean(row.error);
@@ -2240,7 +2262,7 @@ function openEdges(selectedSetup, initial = {}) {
         const providers = node('ul', 'demand-entries');
         for (const item of row.entries) {
           const link = button([item.name, item.product, item.location, item.database].filter(Boolean).join(' · '), () => openActivity(item.id), 'text-button');
-          link.disabled = !item.id;
+          link.disabled = !item.id || Boolean(row.missingProviderIds?.includes(item.id));
           const entry = node('li', '', link);
           entry.append(node('span', '', `${item.amount} ${item.unit}`));
           providers.append(entry);
@@ -2251,10 +2273,29 @@ function openEdges(selectedSetup, initial = {}) {
     }
     saveHandoffAddress();
   };
-  const capture = async ({ id, rows, version } = {}) => {
+  const loadCapture = (id, context = projectContext()) =>
+    request(`workspace/edges/capture?${new URLSearchParams({ ...context, id })}`);
+  async function refreshCapturedProviders() {
+    if (!handoff || pendingCapture) return;
+    const { id } = handoff;
+    const generation = latestCapture;
+    const isCurrent = () => generation === latestCapture && handoff?.id === id;
+    try {
+      const captured = await loadCapture(id);
+      if (isCurrent() && captured.rows.some((row, index) => {
+        const previous = handoff.rows[index];
+        return row.error !== previous.error || String(row.missingProviderIds) !== String(previous.missingProviderIds);
+      })) {
+        renderHandoff(captured, selectedRows());
+      }
+    } catch (error) {
+      if (isCurrent()) captureStatus.textContent = error.message;
+    }
+  }
+  const capture = async ({ id, rows, version, reference: oneOffReference } = {}) => {
     const generation = ++latestCapture;
-    const source = setup.value;
-    pendingCapture = Boolean(source || id);
+    const name = setup.value;
+    pendingCapture = Boolean(name || id || oneOffReference);
     reviewed.checked = false;
     captureStatus.textContent = pendingCapture ? 'Opening reference flows…' : '';
     if (!pendingCapture) {
@@ -2264,9 +2305,20 @@ function openEdges(selectedSetup, initial = {}) {
     try {
       const context = projectContext();
       const captured = id
-        ? await request(`workspace/edges/capture?${new URLSearchParams({ ...context, id })}`)
-        : await request('workspace/edges/capture', { ...context, setup: source, version });
+        ? await loadCapture(id, context)
+        : await request('workspace/edges/capture', oneOffReference ?
+          { ...context, reference: oneOffReference } : { ...context, setup: name, version });
       if (generation === latestCapture) {
+        if (id && !captured.setup) {
+          const entry = captured.rows[0]?.entries[0];
+          source.value = 'reference';
+          showSource();
+          if (entry) {
+            provider.append(new Option([entry.product || entry.name, entry.location, entry.database].filter(Boolean).join(' · '), entry.id));
+            provider.value = entry.id;
+            amount.value = entry.amount;
+          }
+        }
         renderHandoff(captured, rows);
         captureStatus.textContent = '';
       }
@@ -2288,6 +2340,25 @@ function openEdges(selectedSetup, initial = {}) {
   const status = node('p', 'muted');
   status.setAttribute('aria-live', 'polite');
   const result = node('div');
+  const inputs = node('div');
+  const views = node('nav', 'edges-views');
+  views.setAttribute('aria-label', 'edges views');
+  const setupView = button('Setup', () => selectView('setup'));
+  const resultView = button('Results', () => selectView('results'));
+  resultView.disabled = true;
+  views.append(setupView, resultView);
+  function selectView(next) {
+    const enteringSetup = next === 'setup' && section !== 'setup';
+    section = next;
+    inputs.hidden = section !== 'setup';
+    result.hidden = section !== 'results';
+    setupView.setAttribute('aria-pressed', String(section === 'setup'));
+    resultView.setAttribute('aria-pressed', String(section === 'results'));
+    updateAddress();
+    if (enteringSetup) refreshCapturedProviders();
+  }
+  page.addEventListener('workspace-resume', () => { if (section === 'setup') refreshCapturedProviders(); });
+  state.showSetup = () => selectView('setup');
   let readiness;
   const check = button('Check local runtime', async () => {
     check.disabled = true;
@@ -2306,10 +2377,29 @@ function openEdges(selectedSetup, initial = {}) {
     } catch (error) { runtime.textContent = error.message; }
     finally { check.disabled = false; }
   });
-  form.append(setupField, button('Refresh reference flows', () => {
+  const refresh = button('Refresh reference flows', () => {
     if (setup.value) capture({ rows: handoff?.setup === setup.value ? selectedRows() : undefined });
-  }), captureStatus, reference,
+  });
+  function showSource() {
+    oneOff.hidden = source.value !== 'reference';
+    setupField.hidden = refresh.hidden = !oneOff.hidden;
+  }
+  function invalidateCapture() {
+    ++latestCapture;
+    pendingCapture = false;
+    captureStatus.textContent = '';
+    renderHandoff(null);
+  }
+  form.append(settingsField('Reference-flow source', source), setupField, refresh, oneOff, captureStatus, reference,
     settingsField('Regionalized method', methods), settingsField('Custom method JSON', custom), reviewField, run, stop);
+  source.addEventListener('change', () => {
+    invalidateCapture();
+    showSource();
+    if (source.value === 'setup' && setup.value) capture();
+  });
+  amount.addEventListener('input', invalidateCapture);
+  provider.addEventListener('change', invalidateCapture);
+  providerQuery.addEventListener('input', invalidateCapture);
   setup.addEventListener('change', () => {
     renderHandoff(null);
     capture();
@@ -2318,51 +2408,55 @@ function openEdges(selectedSetup, initial = {}) {
     event.preventDefault();
     const rows = selectedRows();
     if (pendingCapture || !handoff || !reviewed.checked || !rows.length) {
-      return showMessage('Select and review the calculation setup providers and amounts.', true);
+      return showMessage('Select and review the reference-flow providers and amounts.', true);
     }
     const payload = { handoff: handoff.id, rows, reviewed: true, probe: readiness, method: methods.value ? Number(methods.value) : null };
     const file = custom.files[0];
-    const route = file ? async () => {
-      const query = new URLSearchParams({ ...projectContext(), ...payload, rows: JSON.stringify(rows), filename: file.name });
-      return readResponse(await fetch(`/api/workspace/edges/upload?${query}`, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: file,
-      }));
-    } : 'workspace/edges';
-    runAnalysis(route, payload, status, run, stop, job => result.replaceChildren(edgesResults(job.result)));
+    const route = async () => {
+      const context = projectContext();
+      try {
+        if (!file) return await request('workspace/edges', { ...context, ...payload });
+        const query = new URLSearchParams({ ...context, ...payload, rows: JSON.stringify(rows), filename: file.name });
+        return await readResponse(await fetch(`/api/workspace/edges/upload?${query}`, {
+          method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: file,
+        }));
+      } catch (error) {
+        if (error.code === 'edges-unresolved-providers' && handoff?.id === payload.handoff && page.isConnected) {
+          await refreshCapturedProviders();
+        }
+        throw error;
+      }
+    };
+    runAnalysis(route, payload, status, run, stop, job => {
+      result.replaceChildren(edgesResults(job.result, { onChange: selection => {
+        resultAddress = edgesReportAddress(job.result.output, projectName, selection);
+        updateAddress();
+      } }));
+      resultView.disabled = false;
+      if (page.isConnected) {
+        selectView('results');
+        resultView.focus({ preventScroll: true });
+      }
+    });
   });
-  page.append(workspaceColumns([panel('Review reference flows', form)], [panel('Runtime', runtime, check), status, result]));
+  const readinessBar = node('div', 'edges-readiness', runtime);
+  readinessBar.append(check);
+  inputs.append(readinessBar, panel('Assessment inputs', form));
+  page.append(views, status, inputs, result);
+  selectView('setup');
   if (selectedSetup || initial.id) capture(initial);
   check.click();
 }
 
-function edgesResults(result) {
-  const selector = node('select');
-  selector.append(...result.results.map((row, index) => new Option(row.label, index)));
-  const content = node('div');
-  const report = node('div');
-  const show = () => {
-    const record = result.results[Number(selector.value)];
-    if (!record) return;
-    const match = record.audit.filter(row => row[4] != null).length;
-    const summary = node('div', 'graph-controls');
-    const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 9 });
-    summary.append(node('strong', '', `${number.format(record.score)} ${record.unit}`), node('span', 'muted', match ?
-      `${match} matched · ${record.audit.length - match} unmatched` : 'No characterization factors applied'));
-    const fields = ['Exchange', 'Consumer', 'Location', 'Match', 'Amount', 'Factor', 'Impact'];
-    const rows = record.audit.map(([flow, consumer, location, amount, factor, impact]) => [flow, consumer, location,
-      factor == null ? 'Unmatched' : 'Matched', amount, factor, impact]);
-    const save = button('Download audit CSV', () => {
-      const quote = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
-      download('regionalized-audit.csv', [fields, ...rows].map(row => row.map(quote).join(',')).join('\n'), 'text/csv;charset=utf-8');
-    });
-    summary.append(save);
-    report.replaceChildren(summary, rows.length ? table(fields, rows.map(row => row.map(value =>
-      value == null ? '—' : typeof value === 'number' ? number.format(value) : value))) : node('p', 'empty', 'No biosphere exchanges in this solved demand.'));
-  };
-  selector.addEventListener('change', show);
-  content.append(settingsField('Assessed reference flow', selector), report);
-  show();
-  return panel(`Regionalized results · edges ${result.version}`, content);
+function edgesReportAddress(report, origin, selection = {}) {
+  const params = new URLSearchParams({ workspace: 'edges', report, project: origin });
+  for (const [key, value] of Object.entries(selection)) if (value != null) params.set(key, value);
+  return `?${params}`;
+}
+
+function edgesResults(result, options) {
+  return panel(`Regionalized results · edges ${result.version}`,
+    edgesExplorer({ node, button, settingsField, actionGroup, optionDisclosure, table, download, formatFlowAmount }, result, options));
 }
 
 function openClic(review) {
@@ -2579,7 +2673,7 @@ function liveWorkspace(title, subtitle, route, options = {}, replace = Object.va
     view.append(saved.page);
     for (const field of saved.page.querySelectorAll('select[data-project-choices]')) updateProjectChoices(field);
     saved.page.dispatchEvent(new Event('workspace-resume'));
-    return { page: saved.page, restored: true };
+    return { page: saved.page, restored: true, state: saved };
   }
   const page = node('div', 'results-stack');
   page.dataset.workspacePage = route;
@@ -3689,25 +3783,34 @@ function activityOptions(activities, kind) {
   });
 }
 
-function activityPicker(kind, label) {
+function activityPicker(kind, label, { preserveSelection = false } = {}) {
   const group = node('div', 'project-form activity-picker');
   const query = node('input');
   query.type = 'search';
   const activity = node('select');
   activity.append(new Option(`Choose ${label.toLowerCase()}`, ''));
+  let revision = 0;
+  query.addEventListener('input', () => { revision++; });
   const search = button('Find Activities', async () => {
+    const requested = ++revision;
     try {
       const { activities, total } = await request(`activities?${new URLSearchParams({ kind, q: query.value })}`);
-      activity.replaceChildren(new Option(total ? `Choose ${label.toLowerCase()} (${total} matches)` : 'No matches', ''),
-        ...activityOptions(activities, kind));
+      if (requested !== revision || !activity.isConnected) return;
+      const previous = activity.value;
+      const options = activityOptions(activities, kind);
+      activity.replaceChildren(new Option(total ? `Choose ${label.toLowerCase()} (${total} matches)` : 'No matches', ''), ...options);
+      if (preserveSelection && previous) {
+        if (options.some(option => option.value === previous)) activity.value = previous;
+        else activity.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       activity.focus();
-    } catch (error) { showMessage(error.message, true); }
+    } catch (error) { if (requested === revision) showMessage(error.message, true); }
   });
   query.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); search.click(); }
   });
   group.append(settingsField('Activity name', query), search, settingsField(label, activity));
-  return [group, activity];
+  return [group, activity, query];
 }
 
 function parameterEditor(item, origin, initialScope, onSave) {
@@ -6557,6 +6660,7 @@ function outputMetadata(output) {
 
 async function openSavedReport(id, fromJobs = false) {
   const sequence = ++viewSequence;
+  const params = new URLSearchParams(location.search);
   view.setAttribute('aria-busy', 'true');
   try {
     const query = new URLSearchParams({ ...projectContext(), id });
@@ -6569,7 +6673,8 @@ async function openSavedReport(id, fromJobs = false) {
     if (fromJobs) actions.append(button('Back to Jobs', () => navigate('jobs')));
     if (recognised) {
       actions.append(button('Project outputs', () => navigate('outputs')),
-        button(`Open ${report.workspace} inputs`, () => workspacePages[tool]()));
+        button(`Open ${report.workspace} inputs`, () => tool === 'edges'
+          ? openEdges(undefined, { showSetup: true }) : workspacePages[tool]()));
     }
     const source = report.provenance['Source package output'];
     if ((tool === 'trails' || tool === 'pathways') && source) actions.append(button('Open source package', () =>
@@ -6578,11 +6683,21 @@ async function openSavedReport(id, fromJobs = false) {
     const details = node('details', 'output-record');
     details.append(node('summary', '', 'Provenance'), outputMetadata(report));
     let content;
-    if (result.results) content = edgesResults(result);
+    let saved;
+    let resultAddress;
+    if (result.results && tool === 'edges') {
+      const initial = params.get('report') === id ? Object.fromEntries(['case', 'geography', 'region']
+        .map(key => [key, params.get(key)])) : {};
+      content = edgesResults(result, { initial, onChange: selection => {
+        resultAddress = edgesReportAddress(id, report.project, selection);
+        if (saved?.isConnected) history.replaceState(null, '', resultAddress);
+      } });
+    }
+    else if (result.results) content = edgesResults(result);
     else if (result.tables) content = workspaceTables(result);
     else if (report.kind === 'Import receipt') content = receiptDetails(result);
     else content = node('pre', 'output-json', JSON.stringify(result, null, 2));
-    const saved = panel(report.title, [actions, details, content]);
+    saved = panel(report.title, tool === 'edges' ? [actions, content, details] : [actions, details, content]);
     const address = { report: id, project: project.project };
     if (recognised) workspacePage(report.workspace, project.project, tool, address);
     else {
@@ -6592,6 +6707,7 @@ async function openSavedReport(id, fromJobs = false) {
       view.replaceChildren(heading('Project outputs', project.project, { label: 'Saved outputs', action: () => navigate('outputs') }));
     }
     view.append(saved);
+    if (resultAddress) history.replaceState(null, '', resultAddress);
     view.setAttribute('aria-busy', 'false');
   } catch (error) {
     if (sequence === viewSequence) {

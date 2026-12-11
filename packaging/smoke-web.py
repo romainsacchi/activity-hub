@@ -787,7 +787,7 @@ def check_workspace_navigation(page):
     page.get_by_label("I reviewed the selected providers and amounts", exact=True).check()
     page.get_by_role("button", name="Run regionalized LCIA", exact=True).click()
     expect(page.get_by_role("heading", name=re.compile(r"^Regionalized results · edges"))).to_be_visible()
-    expect(page.get_by_text("32 kg equivalent", exact=True)).to_be_visible()
+    expect(page.locator(".edges-score strong")).to_have_text("32 kg equivalent")
     print("The captured edges reference flow ran a regionalized calculation and returned 32 kg equivalent.", flush=True)
 
     open_quarry_setup()
@@ -817,6 +817,212 @@ def check_workspace_navigation(page):
     print("Six live workspace pages, both demonstrations, and the edges, TRAILS, Premise sample, and CLIC sample handoffs passed.", flush=True)
 
     check_package_handoffs(page)
+
+
+def check_edges_geography(page, origin, token, root):
+    page.goto(f"{origin}/#{token}")
+    expect(page.locator("#project")).to_have_value("Alpine materials")
+    page.get_by_role("navigation", name="Workspaces", exact=True).get_by_role("button", name="edges", exact=True).click()
+    main = page.get_by_role("main")
+    main.get_by_label("Reference-flow source", exact=True).select_option("reference")
+    main.get_by_label("Activity name", exact=True).fill("Stone quarry")
+    main.get_by_role("button", name="Find Activities", exact=True).click()
+    provider = main.get_by_label("Product or waste", exact=True)
+    option = provider.locator("option").filter(has_text=re.compile(r"^stone · CH"))
+    expect(option).to_have_count(1)
+    provider_id = option.get_attribute("value")
+    provider.select_option(provider_id)
+    main.get_by_label("Reference-flow amount", exact=True).fill("2")
+    main.get_by_role("button", name="Review reference flow", exact=True).click()
+    expect(main.get_by_text("Captured one-off reference flow", exact=True)).to_be_visible()
+    main.get_by_label("Custom method JSON", exact=True).set_input_files({
+        "name": "dust.json", "mimeType": "application/json",
+        "buffer": json.dumps({"name": "Local dust", "unit": "kg equivalent", "strategies": ["map_exchanges"],
+            "exchanges": [{"supplier": {"name": "Mineral dust", "matrix": "biosphere"},
+                           "consumer": {"location": "CH", "matrix": "technosphere"}, "value": 8}]}).encode(),
+    })
+    review = main.get_by_label("I reviewed the selected providers and amounts", exact=True)
+    review.check()
+    main.get_by_role("button", name="Find Activities", exact=True).click()
+    expect(provider).to_be_focused()
+    expect(provider).to_have_value(provider_id)
+    expect(review).to_be_checked()
+    run = main.get_by_role("button", name="Run regionalized LCIA", exact=True)
+    run.click()
+    expect(main.get_by_role("heading", name=re.compile(r"^Regionalized results · edges"))).to_be_visible()
+    expect(main.locator(".edges-score strong")).to_have_text("24 kg equivalent")
+    countries = main.get_by_role("group", name="Geographic impact map", exact=True)
+    switzerland = countries.get_by_role("button", name="Switzerland (CH)", exact=True)
+    switzerland.press("Enter")
+    ranked = main.get_by_role("region", name="Ranked geographies", exact=True)
+    selected = ranked.get_by_role("button", name=re.compile(r"^Switzerland"))
+    expect(selected).to_have_attribute("aria-pressed", "true")
+    inspector = main.get_by_role("region", name="Region inspector", exact=True)
+    exchange = inspector.get_by_role("row").filter(has_text="Mineral dust")
+    expect(exchange.get_by_role("cell", name="8", exact=True)).to_be_visible()
+    main.get_by_role("button", name="Inspect exchanges", exact=True).click()
+    expect(inspector.get_by_role("heading", name="Switzerland (CH)", exact=True)).to_be_focused()
+    with page.expect_download() as exported:
+        grouped_action(main, "Export results", "Download selected region CSV").click()
+    [row] = csv.DictReader(StringIO(exported.value.path().read_text()))
+    assert (row["Geography code"], row["Factor"], row["Impact"]) == ("CH", "8", "24")
+    assert (row["Amount unit"], row["Impact unit"]) == ("kilogram", "kg equivalent")
+    assert json.loads(row["Supplier dataset key"]) == ["biosphere", "dust"]
+    assert json.loads(row["Consumer dataset key"]) == ["inventory", "stone"]
+    inspector.get_by_label("Show dataset keys", exact=True).check()
+    expect(inspector.get_by_role("cell", name='["biosphere","dust"]', exact=True)).to_be_visible()
+    assert parse_qs(urlsplit(page.url).query)["region"] == ["CH"]
+    main.get_by_role("button", name="Setup", exact=True).click()
+    main.get_by_label("Custom method JSON", exact=True).set_input_files({
+        "name": "invalid.json", "mimeType": "application/json", "buffer": b"{",
+    })
+    run.click()
+    expect(main.get_by_text(re.compile(r"Expecting property name"))).to_be_visible()
+    main.get_by_role("button", name="Results", exact=True).click()
+    expect(main.locator(".edges-score strong")).to_have_text("24 kg equivalent")
+    expect(selected).to_have_attribute("aria-pressed", "true")
+    page.reload()
+    expect(selected).to_have_attribute("aria-pressed", "true")
+    geography = main.get_by_label("Geography", exact=True)
+    geography.select_option("supplier")
+    expect(main.get_by_text(re.compile(r"^Unmapped.*24 kg equivalent"))).to_be_visible()
+    geography.select_option("consumer")
+    expect(selected).to_have_attribute("aria-pressed", "true")
+
+    saved_link = page.url
+    report_id = parse_qs(urlsplit(saved_link).query)["report"][0]
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/octet-stream"}
+    active = page.request.get(f"{origin}/api/project", headers=headers, fail_on_status_code=True).json()
+    legacy_query = urlencode({"id": report_id, "project": active["project"], "revision": active["revision"],
+                              "filename": "Earlier edges assessment.json"})
+    audit = [["Dust", "Quarry", "CH", 2, factor, 2 * factor] for factor in range(1, 42)]
+    audit.extend([["Dust", "Quarry", code, 1, 1, 1]
+                  for code in ["FR", "ME", "WEU", ["IMAGE", "WEU"], ["IMAGE", "WEU"]]])
+    legacy_report = {"version": "1.5.2", "method": "Earlier method", "results": [
+        {"label": "Earlier reference flow", "score": sum(row[-1] for row in audit), "unit": "kg equivalent", "audit": audit},
+    ]}
+    legacy_id = page.request.post(f"{origin}/api/output/register?{legacy_query}", headers=headers,
+                                  data=json.dumps(legacy_report).encode(), fail_on_status_code=True).json()["id"]
+    delayed_boundaries = []
+    page.route("**/edges-boundaries.js", lambda route: delayed_boundaries.append(route))
+    page.goto(f"{origin}/?{urlencode({'workspace': 'edges', 'report': legacy_id, 'project': active['project']})}#{token}",
+              wait_until="domcontentloaded")
+    ranked.get_by_role("button", name=re.compile(r"^CH")).click()
+    assert len(delayed_boundaries) == 1
+    delayed_boundaries.pop().continue_()
+    page.unroute("**/edges-boundaries.js")
+    expect(selected).to_be_focused()
+    expect(switzerland).to_have_attribute("aria-pressed", "true")
+    expect(countries.get_by_role("button", name="Montenegro (ME)")).to_have_count(0)
+    expect(countries.locator('[tabindex="0"]')).to_have_count(1)
+    switzerland.press("ArrowRight")
+    expect(countries.get_by_role("button", name="France (FR)")).to_be_focused()
+    expect(countries.locator('[tabindex="0"]')).to_have_count(1)
+    expect(ranked.locator('button[tabindex="0"]')).to_have_count(1)
+    selected.press("ArrowDown")
+    expect(ranked.get_by_role("button").nth(1)).to_be_focused()
+    expect(selected).to_have_attribute("aria-pressed", "true")
+    ranked.get_by_role("button").nth(1).press("End")
+    expect(ranked.get_by_role("button").last).to_be_focused()
+    ranked.get_by_role("button").last.press("Home")
+    expect(selected).to_be_focused()
+    selected.press("Enter")
+    page.keyboard.press("Tab")
+    inspect_button = main.get_by_role("button", name="Inspect exchanges", exact=True)
+    expect(inspect_button).to_be_focused()
+    inspect_button.press("Enter")
+    expect(inspector.get_by_role("heading", name="Switzerland (CH)", exact=True)).to_be_focused()
+    sort = inspector.get_by_label("Sort exchanges", exact=True)
+    sort.select_option("reported")
+    expect(inspector.locator("tbody tr").first.get_by_role("cell").nth(6)).to_have_text("1")
+    sort.select_option("factor")
+    expect(inspector.locator("tbody tr").first.get_by_role("cell").nth(6)).to_have_text("41")
+    next_page = inspector.get_by_role("button", name="Next exchanges", exact=True)
+    next_page.press("Enter")
+    expect(next_page).to_have_attribute("aria-disabled", "true")
+    expect(next_page).to_be_focused()
+    expect(inspector.locator("tbody tr").first.get_by_role("cell").nth(6)).to_have_text("1")
+    expect(geography.locator("option[value=supplier]")).to_be_disabled()
+
+    open_options(main, "Filters and sorting")
+    main.get_by_role("searchbox", name="Search results", exact=True).fill("IMAGE: WEU")
+    namespaced = ranked.get_by_role("button", name=re.compile(r"^IMAGE: WEU"))
+    expect(ranked.get_by_role("button")).to_have_count(1)
+    expect(namespaced).to_contain_text("2")
+    namespaced.click()
+    expect(namespaced).to_have_attribute("aria-pressed", "true")
+    expect(inspector.locator("tbody tr")).to_have_count(2)
+    expect(namespaced.get_by_text("Unmapped", exact=True)).to_be_visible()
+    expect(inspector.get_by_text(re.compile(r"· Unmapped$"))).to_be_visible()
+    page.reload()
+    expect(namespaced).to_have_attribute("aria-pressed", "true")
+
+    weighted_report = {"version": "1.5.2", "method": "Weighted fixture", "results": [
+        {"label": "Aggregate consumer", "score": 21, "unit": "kg equivalent", "geographicAudit": {
+            "nodes": [{"name": "Dust"}, {"name": "Quarry", "location": "RER"}],
+            "inventory": [[0, 1, 3, 7, 21, 0]],
+            "splits": [[["FR", "FR", 0.25, 1], ["DE", "DE", 0.75, 6]]],
+        }},
+    ]}
+    weighted_query = urlencode({"id": report_id, "project": active["project"], "revision": active["revision"],
+                                "filename": "Weighted edges assessment.json"})
+    weighted_id = page.request.post(f"{origin}/api/output/register?{weighted_query}", headers=headers,
+                                    data=json.dumps(weighted_report).encode(), fail_on_status_code=True).json()["id"]
+    page.goto(f"{origin}/?{urlencode({'workspace': 'edges', 'report': weighted_id, 'project': active['project']})}#{token}")
+    coverage = main.locator(".edges-coverage")
+    expect(coverage).to_have_text("1 matched exchange · 0 unmatched exchanges")
+    expect(ranked.get_by_role("button", name=re.compile(r"^RER")).get_by_text("Unmapped", exact=True)).to_be_visible()
+    geography.select_option("weighted")
+    expect(coverage).to_have_text("1 matched exchange · 0 unmatched exchanges · 2 weighted country components")
+    expect(main.locator(".edges-score strong")).to_have_text("21 kg equivalent")
+    ranked.get_by_role("button", name=re.compile(r"^France")).click()
+    expect(inspector.get_by_text(re.compile(r"· 1 weighted country component$"))).to_be_visible()
+    with page.expect_download() as exported:
+        grouped_action(main, "Export results", "Download geographic summary CSV").click()
+    summary = list(csv.DictReader(StringIO(exported.value.path().read_text())))
+    assert {row["Code"]: (row["Matched exchanges"], row["Weighted country components"]) for row in summary} == {
+        "FR": ("0", "1"), "DE": ("0", "1"),
+    }
+
+    page.locator("#project").select_option("Archive")
+    expect(page).to_have_title("Archive · Activity Hub")
+    page.goto(saved_link)
+    expect(main.get_by_role("heading", name="Project required", exact=True)).to_be_visible()
+    page.locator("#project").select_option("Alpine materials")
+    expect(selected).to_have_attribute("aria-pressed", "true")
+    open_options(main, "Filters and sorting")
+    main.get_by_label("Match status", exact=True).select_option("unmatched")
+    expect(main.get_by_text(re.compile(r"Filtered subtotal 0 kg equivalent"))).to_be_visible()
+    expect(main.locator(".edges-score strong")).to_have_text("24 kg equivalent")
+
+    live = page.request.get(f"{origin}/api/project", headers=headers, fail_on_status_code=True).json()
+    context = {key: live[key] for key in ("project", "revision")}
+    json_headers = {**headers, "Content-Type": "application/json"}
+    capture = page.request.post(f"{origin}/api/workspace/edges/capture", headers=json_headers, fail_on_status_code=True,
+                                data={**context, "reference": {"id": provider_id, "amount": 2}}).json()
+    query = urlencode({"workspace": "edges", "capture": capture["id"], "project": live["project"], "rows": "0"})
+    page.goto(f"{origin}/?{query}#{token}")
+    row = main.get_by_role("checkbox", name=re.compile(r"^Row 1"))
+    expect(row).to_be_checked()
+    main.get_by_label("Custom method JSON", exact=True).set_input_files({
+        "name": "stale.json", "mimeType": "application/json", "buffer": b'{"exchanges":[]}',
+    })
+    review.check()
+    page.request.post(f"{origin}/api/activity/manage", headers=json_headers, fail_on_status_code=True,
+                      data={**context, "operation": "delete", "id": provider_id, "confirmed": True})
+    with page.expect_response(lambda reply: "/api/workspace/edges/upload?" in reply.url) as rejected:
+        run.click()
+    assert rejected.value.status == 409 and rejected.value.json()["code"] == "edges-unresolved-providers"
+    missing = main.get_by_text("Captured providers no longer exist (Stone quarry).", exact=True)
+    expect(missing).to_be_visible()
+    expect(row).to_be_disabled()
+    expect(row).not_to_be_checked()
+    page.reload()
+    expect(missing).to_be_visible()
+    expect(row).to_be_disabled()
+    expect(main.get_by_text(re.compile(r"^edges \d+\.\d+"))).to_be_visible()
+    expect(main.get_by_role("button", name="Check local runtime", exact=True)).to_be_enabled()
+    print("edges keyboard navigation, geographic results, exports, and deleted-provider review passed.", flush=True)
 
 
 def check_package_handoffs(page):
@@ -4830,6 +5036,7 @@ if __name__ == "__main__":
     modes.add_argument("--compact-layout", action="store_true", help="verify the compact layout with 72 suppliers")
     modes.add_argument("--visual-refresh", action="store_true", help="run the dense Project walkthrough at both sizes and themes")
     modes.add_argument("--results-redesign", action="store_true", help="verify shared cases and linked Results views")
+    modes.add_argument("--edges-geography", action="store_true", help="verify the offline edges assessment explorer")
     parser.add_argument("--browser", choices=("chromium", "firefox", "webkit"), default="chromium",
                         help="browser engine for the compact and visual layout checks")
     parser.add_argument("--evidence", type=Path, help="save visual refresh screenshots to this directory")
@@ -4839,7 +5046,8 @@ if __name__ == "__main__":
         for name in ("AB_TEST_PATHWAYS_PACKAGE", "AB_TEST_TRAILS_PACKAGE"):
             if not Path(os.environ.get(name, "")).is_file():
                 parser.error(f"--visual-refresh requires a fixture archive at {name}")
-    elif options.evidence or (options.browser != "chromium" and not (options.compact_layout or options.results_redesign)):
+    elif options.evidence or (options.browser != "chromium" and not
+                              (options.compact_layout or options.results_redesign or options.edges_geography)):
         parser.error("--evidence requires --visual-refresh. Other browser engines require a layout check.")
     try:
         binary = options.binary.resolve(strict=True)
@@ -4854,6 +5062,8 @@ if __name__ == "__main__":
         elif options.results_redesign:
             run(binary, options.timeout, suppliers=18, browser_name=options.browser,
                 visual_case=check_results_redesign, results_cases=True)
+        elif options.edges_geography:
+            run(binary, options.timeout, browser_name=options.browser, visual_case=check_edges_geography)
         else:
             run(binary, options.timeout, suppliers=72 if options.compact_layout else 0,
                 compact_layout=options.compact_layout, browser_name=options.browser, windows_shortcut=options.windows_shortcut)

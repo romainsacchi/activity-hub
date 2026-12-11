@@ -3,6 +3,7 @@
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 import json
+from numbers import Integral
 from pathlib import Path
 import sys
 import traceback
@@ -15,6 +16,110 @@ def _edges_method_options():
         [path.stem.replace("_", " · "), str(path)]
         for path in sorted(DATA_DIR.glob("*.json"))
     ]
+
+
+def _edges_exchange_report(engine):
+    """Retain the deterministic CF table at exact matrix positions, with shared node metadata.
+
+    Edges exposes evaluated factors, split weights, and unmatched positions. Use its
+    inventory lookup as the CF table does, while retaining the original endpoints for
+    every weighted component and keeping large reports small enough to open locally.
+    """
+    from .activity_metadata import activity_labels, read_primary_metadata
+
+    metadata = {
+        "biosphere": {flow["position"]: flow for flow in engine.biosphere_flows or ()},
+        "technosphere": engine.position_to_technosphere_flows_lookup or {},
+    }
+    reversed_keys = {"biosphere": engine.reversed_biosphere, "technosphere": engine.reversed_activity}
+    locations = {}
+
+    def geometry(code):
+        if not isinstance(code, str):
+            return None
+        if code not in locations:
+            locations[code] = code if (
+                engine.geo.is_country(code) or len(code) > 3 and code[2] == "-" and code == code.upper()
+            ) else None
+        return locations[code]
+
+    nodes, inventory, splits = [], [], []
+    identities = []
+    node_indices, split_indices = {}, {}
+
+    def endpoint(matrix, position):
+        key = (matrix, position)
+        if key not in node_indices:
+            identity = reversed_keys[matrix][position]
+            item = metadata[matrix].get(position)
+            if item is None:
+                item = activity_labels([identity], raw_fields=("location", "categories")).get(identity, {})
+            location = item.get("location")
+            node_indices[key] = len(nodes)
+            identities.append(identity)
+            nodes.append({
+                "name": item.get("name"), "product": item.get("reference product", item.get("product")),
+                "location": location, "geometry": geometry(location), "unit": item.get("unit"),
+                "categories": item.get("categories"),
+            })
+        return node_indices[key]
+
+    def split_index(rule):
+        # Apply the same group-by-country and positive-share rule as the edges CF table.
+        grouped = {}
+        for component in rule.get("reporting_split") or ():
+            location, share, factor = (component.get(key) for key in ("consumer_location", "share", "value"))
+            if location is not None and share is not None and share > 0 and factor is not None:
+                total_share, weighted_factor = grouped.get(location, (0.0, 0.0))
+                grouped[location] = total_share + float(share), weighted_factor + float(share) * float(factor)
+        if not grouped:
+            return None
+        components = tuple((location, geometry(location), share, weighted_factor)
+                           for location, (share, weighted_factor) in grouped.items())
+        if components not in split_indices:
+            split_indices[components] = len(splits)
+            splits.append(components)
+        return split_indices[components]
+
+    for matrix, unmatched in (("biosphere", engine.unprocessed_biosphere_edges),
+                              ("technosphere", engine.unprocessed_technosphere_edges)):
+        rules = [rule for rule in engine.scenario_cfs if rule["supplier"]["matrix"] == matrix]
+        if not rules and not unmatched:
+            continue
+        amounts = engine._inventory_matrix_for_type(matrix).tocsr()
+        for rule in rules:
+            applied = float(rule["value"])
+            split = split_index(rule)
+            for supplier, consumer in rule["positions"]:
+                amount = float(amounts[supplier, consumer])
+                inventory.append((endpoint(matrix, supplier), endpoint("technosphere", consumer),
+                                  amount, applied, amount * applied, split))
+        for supplier, consumer in unmatched or ():
+            inventory.append((endpoint(matrix, supplier), endpoint("technosphere", consumer),
+                              float(amounts[supplier, consumer]), None, None, None))
+    identifiers = list({int(key) for key in identities if isinstance(key, Integral)})
+    keys = {}
+    if identifiers:
+        keys = read_primary_metadata(ids=identifiers).set_index("id")["key"].to_dict()
+    for entry, identity in zip(nodes, identities):
+        if isinstance(identity, Integral):
+            entry.update(id=int(identity), key=keys.get(identity))
+        else:
+            entry["key"] = identity
+    return {"nodes": nodes, "inventory": inventory, "splits": splits}
+
+
+def _edges_default_geography(method):
+    with open(method, encoding="utf-8") as source:
+        definition = json.load(source)
+    if definition.get("domestic_pairs") == "zero":
+        return "consumer"
+    rules = definition.get("exchanges", [])
+    endpoints = {side for side in ("supplier", "consumer") if any(
+        isinstance(rule.get(side), dict) and rule[side].get("location") not in (None, "", "__ANY__")
+        for rule in rules if isinstance(rule, dict)
+    )}
+    return "supplier" if endpoints == {"supplier"} else "consumer"
 
 
 def _edges_run(config):
@@ -38,15 +143,15 @@ def _edges_run(config):
         engine.apply_strategies()
         engine.evaluate_cfs()
         engine.lcia()
-        audit = engine.generate_cf_table(include_unmatched=True)
-        columns = ("supplier name", "consumer name", "consumer location", "amount", "CF", "impact")
         results.append({
             "label": row["label"],
+            "referenceFlows": row["entries"],
             "score": float(engine.score),
             "unit": engine.method_metadata.get("unit") or "",
-            "audit": json.loads(audit.reindex(columns=columns).to_json(orient="values")),
+            "geographicAudit": _edges_exchange_report(engine),
+            "matchingStages": getattr(engine, "strategy_match_counts", []),
         })
-    return {"method": config["method"], "results": results}
+    return {"method": config["method"], "defaultGeography": _edges_default_geography(config["method"]), "results": results}
 
 
 def _activate_snapshot(project):
