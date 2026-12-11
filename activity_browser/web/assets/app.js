@@ -268,6 +268,79 @@ function button(label, action, className = 'quiet-button') {
   return control;
 }
 
+function actionGroup(label, actions, accessibleLabel = label) {
+  const group = node('div', 'action-group');
+  const popup = contextActions(group, accessibleLabel);
+  const trigger = button(label, event => {
+    if (popup.menu.matches(':popover-open')) popup.dismiss();
+    else popup.show(trigger, event, actions, true);
+  });
+  trigger.setAttribute('aria-label', accessibleLabel);
+  trigger.setAttribute('aria-haspopup', 'dialog');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.addEventListener('pointerdown', event => {
+    if (popup.menu.matches(':popover-open')) event.preventDefault();
+  });
+  popup.menu.addEventListener('toggle', () => {
+    trigger.setAttribute('aria-expanded', String(popup.menu.matches(':popover-open')));
+  });
+  group.append(trigger, popup.menu);
+  return group;
+}
+
+function optionDisclosure(label, ...content) {
+  const summary = node('summary', '', label);
+  summary.setAttribute('aria-label', label);
+  const details = node('details', 'option-disclosure', summary);
+  details.append(...content);
+  bindDisclosureEscape(details, summary);
+  details.addEventListener('invalid', event => {
+    if (details.open) return;
+    details.open = true;
+    const field = event.target;
+    const firstInvalid = [...(field.form?.elements || [field])].find(control => control.willValidate && !control.validity.valid);
+    if (field === firstInvalid) requestAnimationFrame(() => field.focus());
+  }, true);
+  return details;
+}
+
+function describeOptions(details, description) {
+  const summary = details.querySelector('summary');
+  let state = summary.querySelector('.control-state');
+  if (!state) {
+    state = node('span', 'control-state');
+    state.setAttribute('aria-hidden', 'true');
+    summary.append(state);
+  }
+  state.textContent = description;
+  if (description) summary.setAttribute('aria-description', description);
+  else summary.removeAttribute('aria-description');
+}
+
+function bindDisclosureEscape(details, summary = details.querySelector('summary')) {
+  details.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !details.open || event.defaultPrevented) return;
+    event.preventDefault();
+    details.open = false;
+    summary.focus();
+  });
+}
+
+function taskForms(label, tasks, initial) {
+  const navigation = node('nav', 'task-choices');
+  navigation.setAttribute('aria-label', label);
+  const controls = tasks.map(([name], index) => button(name, () => select(index)));
+  function select(index) {
+    tasks.forEach(([, panel], current) => {
+      panel.hidden = current !== index;
+      controls[current].setAttribute('aria-pressed', String(current === index));
+    });
+  }
+  navigation.append(...controls);
+  select(initial);
+  return [navigation, ...tasks.map(([, panel]) => panel)];
+}
+
 function frameCloseButton(action) {
   const close = button('×', action, 'quiet-button frame-close');
   close.setAttribute('aria-label', 'Close');
@@ -596,7 +669,8 @@ function databasePanel(compact, open = openDatabase) {
     actions.update(selection.size);
   };
   updateActions();
-  const contents = table(['Select', 'Name', 'Backend', 'Access', 'Records', 'Dependencies', 'Default allocation', 'Last modified'], rows);
+  const headings = ['Select', 'Name', 'Backend', 'Access', 'Records', 'Dependencies', 'Default allocation', 'Last modified'];
+  const contents = table(headings, rows);
   contents.classList.add('database-table');
   contents.tabIndex = 0;
   contents.setAttribute('role', 'region');
@@ -607,8 +681,23 @@ function databasePanel(compact, open = openDatabase) {
     event.preventDefault();
     remove.click();
   });
-  for (const row of contents.querySelectorAll('tr')) row.cells[4].classList.add('numeric');
-  return panel('Databases', [actions.element, contents]);
+  const gridRows = [...contents.querySelectorAll('tr')];
+  for (const row of gridRows) row.cells[headings.indexOf('Records')].classList.add('numeric');
+  const columns = node('div', 'metadata-column-options');
+  const options = optionDisclosure('Table options', columns);
+  const essential = new Set(['Select', 'Name', 'Access', 'Records']);
+  for (const [index, label] of headings.entries()) {
+    if (essential.has(label)) continue;
+    const [field, choice] = settingCheckbox(label, false);
+    const setColumn = () => {
+      for (const row of gridRows) row.cells[index].hidden = !choice.checked;
+    };
+    choice.addEventListener('change', setColumn);
+    setColumn();
+    columns.append(field);
+  }
+  columns.addEventListener('change', () => describeOptions(options, columns.querySelector('input:checked') ? 'Custom columns' : ''));
+  return panel('Databases', [options, actions.element, contents]);
 }
 
 function setupPreview() {
@@ -836,26 +925,54 @@ async function openSetup(name) {
     run.append(settingsField('Calculation mode', mode),
       button('Run calculation', event => runSetup(name, event.currentTarget, context.version, mode.value), 'primary-button'));
     const actions = node('div', 'row-actions');
-    actions.append(button('Open in edges', () => openEdges(name, { version: context.version })),
+    actions.append(actionGroup('Send to', [
+      button('Open in edges', () => openEdges(name, { version: context.version })),
       button('Open in TRAILS', () => openPackage('TRAILS', { setup: name })),
+    ]), actionGroup('Setup actions', [
       button('Rename', () => revealActivityEditor(setupNameForm(context, 'rename'), title)),
       button('Duplicate', () => revealActivityEditor(setupNameForm(context, 'duplicate'), title)),
       button('Delete', event => {
         if (window.confirm(`Delete calculation setup “${name}”?`)) apply({ operation: 'delete', confirmed: true }, event.currentTarget);
-      }, 'quiet-button danger-button'));
+      }, 'quiet-button danger-button'),
+    ]));
     title.append(run, actions);
-    const rowActions = (kind, rows, row, index) => {
-      const bar = node('div', 'row-actions');
+    const entryActions = (entry, row, index, entryIndex) => {
+      if (!entry.id || !(entry.product || entry.name)) return [];
+      const reference = [[entry.amount, entry.unit].filter(Boolean).join(' '), entry.product || entry.name, entry.location]
+        .filter(Boolean).join(' · ');
+      const actions = [button('Set as Hub reference flow', () => setHubReference(reference, name))];
+      if (row.active) actions.push(button('Open flow in TRAILS', async event => {
+        const control = event.currentTarget;
+        control.disabled = true;
+        try {
+          const captured = await request('workspace/trails/reference', {
+            ...context, setup: name, row: index, entry: entryIndex,
+          });
+          if (sequence === viewSequence) openPackage('TRAILS', { reference: captured });
+        } catch (error) { if (sequence === viewSequence) showMessage(error.message, true); }
+        finally { control.disabled = false; }
+      }));
+      return actions;
+    };
+    const rowActions = (kind, rows, row, index, showDemand) => {
       const up = button('Move up', event => apply({ operation: 'move', kind, row: index, destinationRow: index - 1 }, event.currentTarget));
       const down = button('Move down', event => apply({ operation: 'move', kind, row: index, destinationRow: index + 1 }, event.currentTarget));
       up.disabled = index === 0;
       down.disabled = index === rows.length - 1;
-      bar.append(button('Edit', () => revealActivityEditor(kind === 'inv' ? setupDemandForm(apply, row, index) : setupCategoryForm(apply, row, index), title)),
-        up, down, button('Remove', event => apply({ operation: 'remove', kind, row: index }, event.currentTarget)));
+      const actions = [
+        button('Edit', () => revealActivityEditor(kind === 'inv' ? setupDemandForm(apply, row, index) : setupCategoryForm(apply, row, index), title)),
+        up, down, button('Remove', event => apply({ operation: 'remove', kind, row: index }, event.currentTarget), 'quiet-button danger-button'),
+      ];
       if (kind === 'inv' && row.active) {
-        bar.append(button('Open row in edges', () => openEdges(name, { version: context.version, rows: [index] })));
+        actions.push(button('Open row in edges', () => openEdges(name, { version: context.version, rows: [index] })));
       }
-      return bar;
+      if (kind === 'inv' && row.entries.length === 1) {
+        const [entry] = row.entries;
+        if (!showDemand && entry.id) actions.push(button('Open Activity', () => openActivity(entry.id)));
+        actions.push(...entryActions(entry, row, index, 0));
+      }
+      const subject = kind === 'inv' ? 'reference flow' : 'impact category';
+      return node('div', 'row-actions', actionGroup('⋯', actions, `Actions for ${subject} ${index + 1}`));
     };
     const active = (kind, index, row) => {
       const checkbox = node('input', 'setup-included');
@@ -872,22 +989,8 @@ async function openSetup(name) {
         const label = [entry.product || entry.name, entry.location, entry.database, entry.type === 'waste' ? 'Waste' : ''].filter(Boolean).join(' · ');
         item.append(entry.id ? button(label, () => openActivity(entry.id), 'text-button') : node('span', 'muted', label),
           node('span', 'numeric', `${entry.amount} ${entry.unit}`));
-        if (entry.id && (entry.product || entry.name)) {
-          const reference = [[entry.amount, entry.unit].filter(Boolean).join(' '), entry.product || entry.name, entry.location]
-            .filter(Boolean).join(' · ');
-          item.append(button('Set as Hub reference flow', () => setHubReference(reference, name), 'text-button'));
-          if (row.active) item.append(button('Open flow in TRAILS', async event => {
-            const control = event.currentTarget;
-            control.disabled = true;
-            try {
-              const captured = await request('workspace/trails/reference', {
-                ...context, setup: name, row: index, entry: entryIndex,
-              });
-              if (sequence === viewSequence) openPackage('TRAILS', { reference: captured });
-            } catch (error) { if (sequence === viewSequence) showMessage(error.message, true); }
-            finally { control.disabled = false; }
-          }, 'text-button'));
-        }
+        const actions = row.entries.length > 1 ? entryActions(entry, row, index, entryIndex) : [];
+        if (actions.length) item.append(actionGroup('⋯', actions, `Flow actions for ${label}, entry ${entryIndex + 1}`));
         entries.append(item);
       }
       return entries;
@@ -936,8 +1039,8 @@ async function openSetup(name) {
         const ordered = group ? controls.groupRows(visibleRecords, 'groupValue') : visibleRecords;
         const showDemand = visible.some(([key]) => key === 'demand');
         const rows = ordered.map(({ row, index, entries }) => {
-          const actions = rowActions(kind, model, row, index);
-          if (kind === 'inv' && !showDemand) {
+          const actions = rowActions(kind, model, row, index, showDemand);
+          if (kind === 'inv' && !showDemand && entries.length > 1) {
             const details = node('details', '', node('summary', '', 'Flow actions'));
             details.append(demandEntries(row, index));
             actions.append(details);
@@ -3310,7 +3413,7 @@ async function openParameters(sequence, activity) {
     batchActions.update(selection.size);
   };
   const actions = node('div', 'activity-heading-actions');
-  if (!activity) actions.append(button('New parameter', () => openEditor(), 'primary-button'),
+  if (!activity) actions.append(button('New parameter', () => openEditor(), 'primary-button'), actionGroup('Parameter tools', [
     button('New Activity group', () => openGroupEditor()),
     button('Download Excel', async () => {
       try {
@@ -3318,7 +3421,8 @@ async function openParameters(sequence, activity) {
         if (!response.ok) await readResponse(response);
         downloadBlob('parameters.xlsx', await response.blob());
       } catch (error) { showMessage(error.message, true); }
-    }));
+    }),
+  ]));
   title.append(actions);
   if (activity) rememberActivityDetails(activity, 'parameters');
   view.replaceChildren(title, ...(activity ? [activityDetailsTabs(activity, 'parameters')] : []),
@@ -4066,7 +4170,10 @@ function impactFileView(categoriesToExport = [], releaseReview) {
     event.preventDefault();
     downloadCategories(exportButton, [...selected.selectedOptions].map(option => JSON.parse(option.value)));
   });
-  return [title, panel('Import', area), panel('Export and templates', exports)];
+  return [title, ...taskForms('Impact category file tasks', [
+    ['Import', panel('Import', area)],
+    ['Export and templates', panel('Export and templates', exports)],
+  ], categoriesToExport.length && !releaseReview ? 1 : 0)];
 }
 
 async function openCategory(name, offset = 0, { order, editable, focus, tableOptions, keepView = false } = {}) {
@@ -4104,7 +4211,7 @@ async function openCategory(name, offset = 0, { order, editable, focus, tableOpt
       openCategory(name, category.offset, { editable: !editable, focus: '[data-edit-impact-category]' }), editable ? 'quiet-button' : 'primary-button');
     toggle.dataset.editImpactCategory = '';
     const actions = node('div', 'row-actions', toggle);
-    if (editable) actions.append(
+    if (editable) actions.append(actionGroup('Category actions', [
       button('Edit metadata', () => revealActivityEditor(categoryEditor(category, 'edit'), title)),
       button('Rename', () => revealActivityEditor(categoryEditor(category, 'rename'), title)),
       button('Duplicate', () => revealActivityEditor(categoryEditor(category, 'duplicate'), title)),
@@ -4116,7 +4223,8 @@ async function openCategory(name, offset = 0, { order, editable, focus, tableOpt
           project = await request('project');
           navigate('categories');
         } catch (error) { showMessage(error.message, true); }
-      }));
+      }, 'quiet-button danger-button'),
+    ]));
     title.append(actions);
     if (category.description) view.append(panel('Description', node('p', 'empty', category.description)));
     view.append(factors);
@@ -4743,8 +4851,9 @@ function addTableGroups(result, groups, collapsed) {
 }
 
 function tableColumnOptions(columns, { title, filterLabel, groupLabel, initialFilter, state, hidden, change, render, onColumnChange,
-  allowHideAll = false, groupColumns = columns }) {
-  const details = node('details', 'inventory-column-options', node('summary', '', title));
+  allowHideAll = false, groupColumns = columns, defaultHidden = [] }) {
+  const details = optionDisclosure(title);
+  details.classList.add('inventory-column-options');
   const form = node('form', 'project-form');
   const column = node('select');
   const filter = node('input');
@@ -4767,6 +4876,7 @@ function tableColumnOptions(columns, { title, filterLabel, groupLabel, initialFi
       if (checkbox.checked) hidden.delete(field);
       else hidden.add(field);
       updateVisibility();
+      refresh();
       render();
     });
     toggles.push(checkbox);
@@ -4787,6 +4897,11 @@ function tableColumnOptions(columns, { title, filterLabel, groupLabel, initialFi
       column.options[index].text = current.filters.has(field) ? label + ' (filtered)' : label;
     }
     clear.disabled = !current.filters.size;
+    const conditions = [];
+    if (current.filters.size) conditions.push(`${current.filters.size} ${current.filters.size === 1 ? 'filter' : 'filters'}`);
+    if (group.value) conditions.push(`Grouped by ${group.selectedOptions[0].text}`);
+    if (columns.some(([field]) => hidden.has(field) !== defaultHidden.includes(field))) conditions.push('Custom columns');
+    describeOptions(details, conditions.join(' · '));
   }
 
   function setBusy(busy) {
@@ -4828,7 +4943,8 @@ function localTableOptions(columns, labels, render, { group = '', hidden = [], s
   let patterns = compile(state.filters);
   const matches = row => patterns.every(([field, pattern]) => pattern.test(String(row[field] ?? '')));
   const controls = tableColumnOptions(columns, {
-    ...labels, initialFilter: state.column || labels.initialFilter || columns[0][0], state: () => state, hidden: state.hidden, render,
+    ...labels, initialFilter: state.column || labels.initialFilter || columns[0][0], state: () => state,
+    hidden: state.hidden, defaultHidden: hidden, render,
     onColumnChange: column => { state.column = column; },
     change(changes) {
       if (changes.filters) {
@@ -4879,7 +4995,7 @@ function localTableOptions(columns, labels, render, { group = '', hidden = [], s
 async function openMetadataStore(sequence) {
   const title = heading('Metadata store', project.project);
   const context = projectContext();
-  const controls = node('form', 'project-form');
+  const controls = node('div');
   const result = node('div');
   const errorNotice = node('p', 'empty');
   errorNotice.setAttribute('role', 'alert');
@@ -4943,60 +5059,17 @@ async function openMetadataStore(sequence) {
   }
 
   if (!await load(state.offset)) return;
-  const filterColumn = node('select');
-  const group = node('select');
-  group.append(new Option('No grouping', ''));
-  const filterText = node('input');
-  filterText.type = 'search';
-  const columns = node('details', 'metadata-columns', node('summary', '', 'Columns'));
-  const choices = node('div', 'metadata-column-options');
-  const columnToggles = [];
-  const filterLabel = field => state.filters.has(field) ? `${field} (filtered)` : field;
-  for (const field of page.columns) {
-    filterColumn.append(new Option(filterLabel(field), field));
-    group.append(new Option(field, field));
-    const [label, checkbox] = settingCheckbox(field, !state.hidden.has(field));
-    columnToggles.push(checkbox);
-    checkbox.addEventListener('change', () => {
-      if (checkbox.checked) state.hidden.delete(field);
-      else state.hidden.add(field);
-      for (const item of columnToggles) item.disabled = item.checked && state.hidden.size === page.columns.length - 1;
-      render();
-    });
-    choices.append(label);
-  }
-  for (const item of columnToggles) item.disabled = item.checked && state.hidden.size === page.columns.length - 1;
-  columns.append(choices);
-  filterColumn.value = state.filterColumn || 'name';
-  filterText.value = state.filters.get(filterColumn.value) || '';
-  filterColumn.addEventListener('change', () => {
-    state.filterColumn = filterColumn.value;
-    filterText.value = state.filters.get(filterColumn.value) || '';
+  const options = tableColumnOptions(page.columns.map(field => [field, field]), {
+    title: 'Table options', filterLabel: 'Filter column', groupLabel: 'Group by',
+    initialFilter: state.filterColumn || 'name', state: () => state, hidden: state.hidden, render,
+    onColumnChange: field => { state.filterColumn = field; },
+    async change(changes) {
+      if (!await load(0, changes)) return false;
+      options.refresh();
+      return true;
+    },
   });
-  group.value = state.group;
-  group.addEventListener('change', async () => {
-    const value = group.value;
-    if (!await load(0, { group: value }) && group.value === value) group.value = state.group;
-  });
-  const apply = node('button', 'quiet-button', 'Apply filter');
-  apply.type = 'submit';
-  const refreshFilterLabels = () => {
-    for (const option of filterColumn.options) option.text = filterLabel(option.value);
-  };
-  const clear = button('Clear filters', async () => {
-    if (!await load(0, { filters: new Map() })) return;
-    filterText.value = '';
-    refreshFilterLabels();
-  });
-  controls.append(settingsField('Filter column', filterColumn), settingsField('Contains', filterText),
-    apply, clear, settingsField('Group by', group), columns);
-  controls.addEventListener('submit', async event => {
-    event.preventDefault();
-    const filters = new Map(state.filters);
-    if (filterText.value) filters.set(filterColumn.value, filterText.value);
-    else filters.delete(filterColumn.value);
-    if (await load(0, { filters })) refreshFilterLabels();
-  });
+  controls.append(options.details);
 }
 
 async function openSettings(sequence) {
@@ -5174,7 +5247,6 @@ function backendSelect() {
 function databaseManager(exportDatabases, importDraft) {
   markNavigation('databases');
   const title = heading('Manage databases', project.project, { label: 'All databases', action: () => navigate('databases') });
-  title.append(button('Import ecoinvent', () => navigate('ecoinvent'), 'quiet-button'));
   const create = node('form', 'project-form');
   const name = node('input');
   name.required = true;
@@ -5260,11 +5332,17 @@ function databaseManager(exportDatabases, importDraft) {
     } else if (operation === 'readonly') values.readOnly = readonly.checked;
     apply(submit, values, 'Database updated.');
   });
-  return [title, panel('Create a database', create), panel('Database actions', project.databases.length ? manage :
-    node('p', 'empty', 'This Project has no databases.')), inventoryImportPanel(importDraft), inventoryExportPanel(exportDatabases)];
+  return [title, ...taskForms('Database tasks', [
+    ['Create a database', panel('Create a database', create)],
+    ['Database actions', panel('Database actions', project.databases.length ? manage :
+      node('p', 'empty', 'This Project has no databases.'))],
+    ['Import inventory', inventoryImportPanel(importDraft)],
+    ['Export inventory', inventoryExportPanel(exportDatabases)],
+    ['Import ecoinvent', ecoinventView(true)],
+  ], importDraft ? 2 : exportDatabases?.length ? 3 : 0)];
 }
 
-function ecoinventView() {
+function ecoinventView(embedded = false) {
   markNavigation('databases');
   const context = projectContext();
   const title = heading('Import ecoinvent', project.project, { label: 'Manage databases', action: () => navigate('database-manager') });
@@ -5356,9 +5434,15 @@ function ecoinventView() {
   });
   const submit = node('button', 'primary-button', 'Start import');
   submit.type = 'submit';
+  const impactOptions = optionDisclosure('Impact category workbook', settingsField('Impact categories', lcia), workbookField);
   form.append(settingsField('Release source', source), usernameField, passwordField, loadVersions,
     versionField, modelField, fileField, settingsField('Inventory database name', database),
-    settingsField('Biosphere', biosphere), newBiosphereField, settingsField('Impact categories', lcia), workbookField, submit);
+    settingsField('Biosphere', biosphere), newBiosphereField, impactOptions, submit);
+  const refreshImpactSummary = () => {
+    describeOptions(impactOptions, lcia.value === 'skip' ? '' : lcia.selectedOptions[0].text);
+  };
+  lcia.addEventListener('change', refreshImpactSummary);
+  source.addEventListener('change', refreshImpactSummary);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     submit.disabled = true;
@@ -5383,7 +5467,7 @@ function ecoinventView() {
     }
     finally { submit.disabled = false; }
   });
-  return [title, panel('Release and linking', form)];
+  return embedded ? panel('Import ecoinvent', form) : [title, panel('Release and linking', form)];
 }
 
 async function inventoryJobResult(job, element, status) {
@@ -7005,8 +7089,9 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
   const functional = project.databases.find(item => item.name === database)?.backend === 'functional_sqlite';
   kind ??= functional ? 'products' : 'all';
   group ??= functional ? 'processor' : database ? 'none' : 'database';
-  tableState ??= { filters: new Map(), hidden: new Set(['key', 'processor',
-    ...(database ? ['database'] : []), ...(inPane ? ['product', 'location', 'unit', 'type'] : [])]), collapsed: new Set() };
+  const defaultHidden = ['key', 'processor', ...(database ? ['database'] : []),
+    ...(inPane ? ['product', 'location', 'unit', 'type'] : [])];
+  tableState ??= { filters: new Map(), hidden: new Set(defaultHidden), collapsed: new Set() };
   target.setAttribute('aria-busy', 'true');
   try {
     const params = new URLSearchParams({ q: query, offset, kind, group, sort: order.column, direction: order.direction, details: 'true' });
@@ -7093,6 +7178,7 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
       return { activity, check: selection.controls.get(activity.id), controls, identity, open };
     });
     const inventoryContents = node('div');
+    const showCards = preferences.appearance.database_products_as_cards;
     const columns = [
       ['name', 'Name', row => row.controls],
       ['product', 'Product', row => row.activity.product],
@@ -7108,6 +7194,7 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
       title: 'Activity table options', filterLabel: 'Filter Activity column', groupLabel: 'Group by',
       state: () => ({ ...tableState, group: grouped }), hidden: tableState.hidden,
       initialFilter: columns.some(([field]) => field === tableState.column) ? tableState.column : 'name',
+      defaultHidden,
       onColumnChange: column => { tableState.column = column; },
       async change(changes) {
         options.setBusy(true);
@@ -7132,6 +7219,7 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
     options.details.open = Boolean(tableState.open);
     options.details.addEventListener('toggle', () => { tableState.open = options.details.open; });
     const columnMenu = options.details.querySelector('.metadata-columns');
+    columnMenu.hidden = showCards;
     columnMenu.querySelector('summary').prepend(node('span', 'activity-tool-icon columns-icon'));
     columnMenu.open = Boolean(tableState.columnsOpen);
     columnMenu.addEventListener('toggle', () => { tableState.columnsOpen = columnMenu.open; });
@@ -7140,7 +7228,11 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
       return openDatabase(database, { query, kind, group, order, selected, target, ...changes,
         tableState: { ...state, open: options.details.open, columnsOpen: columnMenu.open } });
     }
-    search.append(field, settingsField('Type', types), options.groupField, submit);
+    const type = settingsField('Type', types);
+    options.details.querySelector('form').prepend(type);
+    const activeType = node('span', 'control-state', types.selectedOptions[0].text);
+    search.append(field, submit, activeType);
+    types.addEventListener('change', () => browse({ query: input.value, kind: types.value, selected: new Map(), focus: 'type' }));
     search.addEventListener('submit', event => {
       event.preventDefault();
       browse({ query: input.value, kind: types.value, selected: new Map() });
@@ -7153,7 +7245,7 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
         inventoryContents.replaceChildren(node('p', 'empty', 'No Activities match this view.'));
         return;
       }
-      if (preferences.appearance.database_products_as_cards) {
+      if (showCards) {
         let cards = node('div', 'activity-cards');
         const listing = grouped ? node('div', 'inventory-card-groups') : cards;
         let currentGroup;
@@ -7219,7 +7311,7 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
     }
     draw();
     const inventory = panel('Activities', [
-      ...(!preferences.appearance.database_products_as_cards ? [options.details] : []),
+      options.details,
       ...(rows.length || selected.size ? [selection.toolbar] : []), inventoryContents,
     ]);
     inventory.addEventListener('keydown', event => {
@@ -7235,7 +7327,7 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
       const next = button('Next', () => browse({ offset: offset + rows.length }));
       previous.disabled = offset === 0;
       next.disabled = offset + rows.length >= page.total;
-      pagination.append(previous, next);
+      if (!previous.disabled || !next.disabled) pagination.append(previous, next);
       inventory.append(pagination);
     }
     const isWritable = name => project.databases.some(item => item.name === name && !item.readOnly);
@@ -7274,15 +7366,33 @@ async function openDatabase(database, { query = '', offset = 0, kind, group, ord
     });
     inventory.append(popup.menu);
     target.replaceChildren(title, search, inventory);
+    if (!focus) target.scrollTo(0, 0);
     if (focus === 'sort') sortedHeading?.focus({ preventScroll: true });
     if (focus === 'filter') options.details.querySelector('input[type="search"]').focus({ preventScroll: true });
     if (focus === 'group') options.groupField.querySelector('select').focus({ preventScroll: true });
+    if (focus === 'type') types.focus({ preventScroll: true });
     return input;
   } catch (error) {
     if (isCurrent()) showMessage(error.message, true);
   } finally {
     if (isCurrent()) target.setAttribute('aria-busy', 'false');
   }
+}
+
+const flowAmountNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6, useGrouping: false });
+const flowAmountScientific = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6, notation: 'scientific' });
+
+function formatFlowAmount(amount) {
+  if (!Number.isFinite(amount)) return '';
+  const magnitude = Math.abs(amount);
+  const format = magnitude > 0 && (magnitude < 0.0001 || magnitude >= 1000000) ? flowAmountScientific : flowAmountNumber;
+  return format.format(amount);
+}
+
+function flowAmountLabel(amount, className = '') {
+  const label = node('span', className, formatFlowAmount(amount));
+  if (Number.isFinite(amount)) label.title = String(amount);
+  return label;
 }
 
 function flowAmount(activity, flow, onSave) {
@@ -7293,7 +7403,10 @@ function flowAmount(activity, flow, onSave) {
   input.step = 'any';
   input.required = true;
   input.value = flow.amount;
+  input.title = input.value;
   input.setAttribute('aria-label', `Amount for ${flow.product} (${flow.type})`);
+  const display = node('span', 'flow-amount-display', formatFlowAmount(flow.amount));
+  display.setAttribute('aria-hidden', 'true');
   const save = node('button', 'primary-button', 'Save');
   save.type = 'submit';
   save.setAttribute('form', form.id);
@@ -7308,6 +7421,7 @@ function flowAmount(activity, flow, onSave) {
   const updateDraft = () => {
     const dirty = input.valueAsNumber !== flow.amount;
     controls.hidden = !dirty;
+    form.toggleAttribute('data-amount-draft', dirty);
     form.closest('tr')?.toggleAttribute('data-flow-draft', dirty);
     setDraft(activity, flow.id, dirty);
   };
@@ -7329,6 +7443,8 @@ function flowAmount(activity, flow, onSave) {
       flow.amount = updated.amount;
       flow.direction = updated.direction;
       input.value = updated.amount;
+      input.title = input.value;
+      display.textContent = formatFlowAmount(updated.amount);
       updateDraft();
       showMessage('Flow amount saved.');
       onSave();
@@ -7344,7 +7460,7 @@ function flowAmount(activity, flow, onSave) {
       }
     }
   });
-  form.append(input);
+  form.append(input, display);
   return { form, controls };
 }
 
@@ -7441,22 +7557,23 @@ async function openActivity(id, focusFlow, { followProcessor = false, editDetail
     }
     title.append(facts);
     const actions = node('div', 'activity-heading-actions');
+    const activityActions = [];
     const elementary = ['emission', 'natural resource', 'biosphere'].includes(activity.type);
     const showDetailsEditor = () => revealActivityEditor(activityEditor(activity,
       elementary ? [...new Set([activity.type, 'emission', 'natural resource'])] : []), title);
     if (['product', 'waste', 'processwithreferenceproduct'].includes(activity.type)) {
-      actions.append(button('New calculation setup', () => revealActivityEditor(setupNameForm(null, 'create', activity), title)));
+      activityActions.push(button('New calculation setup', () => revealActivityEditor(setupNameForm(null, 'create', activity), title)));
     }
     if (!activity.readOnly) {
-      actions.append(button('Edit details', showDetailsEditor));
       if (canAddFunctionalFlow(activity)) {
-        actions.append(button('Add product or waste', () => openFunctionalFlowEditor(activity, title)));
+        activityActions.push(button('Add product or waste', () => openFunctionalFlowEditor(activity, title)));
       }
-      actions.append(button('Delete', () => removeActivity(activity), 'quiet-button danger-button'));
+      activityActions.push(button('Delete', () => removeActivity(activity), 'quiet-button danger-button'));
     }
     const destinations = project.databases.filter(db => !db.readOnly &&
       (!['product', 'waste'].includes(activity.type) || db.backend === 'sqlite'));
-    if (destinations.length) actions.append(button('Copy Activity', () => revealActivityEditor(activityCopyForm(activity, destinations), title)));
+    if (destinations.length) activityActions.push(button('Copy Activity', () => revealActivityEditor(activityCopyForm(activity, destinations), title)));
+    if (activityActions.length) actions.append(actionGroup('Activity actions', activityActions));
     if (actions.childElementCount) title.append(actions);
     const tabs = activityDetailsTabs(activity, section);
     if (section === 'consumers') {
@@ -7468,7 +7585,8 @@ async function openActivity(id, focusFlow, { followProcessor = false, editDetail
     const selectedFlow = activity.flows.find(flow => flow.id === focusFlow);
     const flows = section === 'flows' && activityFlowsPanel(activity, title, elementary, selectedFlow);
     const sections = flows ? [flows] :
-      [panel('Description', node('p', 'activity-description', activity.description || 'No description.'))];
+      [panel('Description', node('p', 'activity-description', activity.description || 'No description.'),
+        !activity.readOnly ? button('Edit details', showDetailsEditor, 'primary-button') : undefined)];
     if (activity.referenceProduct || activity.categories.length || activity.classifications.length) {
       const details = node('dl', 'output-metadata activity-metadata');
       for (const [label, value] of [['Reference product', activity.referenceProduct],
@@ -7509,7 +7627,7 @@ async function openActivityData(activity) {
   let latestRequest = 0;
   const options = tableColumnOptions(columns, {
     title: 'Activity Data table options', filterLabel: 'Filter data column', groupLabel: 'Group data by',
-    initialFilter: 'field', state: () => state, hidden, render,
+    initialFilter: 'field', state: () => state, hidden, defaultHidden: ['database', 'id'], render,
     change: changes => load({ ...state, ...changes }),
   });
   rememberActivityDetails(activity, 'data');
@@ -7623,6 +7741,7 @@ async function openGraph(activity) {
   let graph;
   let selected = activity.id;
   let busy = false;
+  let inspectorOptions;
   const call = async (operation, fields = {}) => {
     if (busy) return;
     busy = true;
@@ -7659,6 +7778,8 @@ async function openGraph(activity) {
     const focused = document.activeElement?.closest('.graph-scroll, .graph-inspector');
     const restoreFocus = content.contains(focused);
     const focusKey = restoreFocus && document.activeElement.getAttribute('data-graph-focus');
+    const optionsFocused = inspectorOptions?.contains(document.activeElement);
+    const optionsOpen = inspectorOptions?.open;
     const active = graph.nodes.find(node => node.process_id === selected);
     const chart = networkDiagram(graph, selected, id => {
       selected = id;
@@ -7673,15 +7794,16 @@ async function openGraph(activity) {
     inspector.append(node('p', 'muted', [active.product, active.database, active.location, active.readOnly ? 'Read-only' : ''].filter(Boolean).join(' · ')));
     const actions = node('div', 'graph-controls');
     actions.append(button('Open Activity Details', () => openActivity(selected), 'primary-button'));
+    const graphOptions = node('div', 'row-actions');
     for (const [side, label] of [['upstream', 'suppliers'], ['downstream', 'consumers']]) {
       const expand = button(`Expand ${label}`, () => call('expand', { host: selected, side }));
       const collapse = button(`Collapse ${label}`, () => call('collapse', { host: selected, side }));
       expand.disabled = !active[`expand_${side}`];
       collapse.disabled = !active[`collapse_${side}`];
-      actions.append(expand, collapse);
+      graphOptions.append(expand, collapse);
     }
-    if (selected !== graph.center_id) actions.append(button('Remove from graph', () => removeProcess(selected)));
-    actions.append(button('Reset graph', () => call('reset')));
+    if (selected !== graph.center_id) graphOptions.append(button('Remove from graph', () => removeProcess(selected)));
+    graphOptions.append(button('Reset graph', () => call('reset')));
     if (!active.readOnly) actions.append(button('Add flow', () => {
       const host = active.process_id;
       revealActivityEditor(panel('Add flow', flowProviderForm({ ...context, id: host }, undefined, async fields => {
@@ -7693,7 +7815,10 @@ async function openGraph(activity) {
     }));
     const [toggleField, toggle] = settingCheckbox('Show all connections among visible processes', !graph.directOnly);
     toggle.addEventListener('change', () => call('all-links', { enabled: toggle.checked }));
-    actions.append(toggleField);
+    inspectorOptions = optionDisclosure('Graph options', graphOptions, toggleField);
+    inspectorOptions.open = Boolean(optionsOpen);
+    describeOptions(inspectorOptions, graph.directOnly ? '' : 'All connections');
+    actions.append(inspectorOptions);
     inspector.append(actions);
     const incident = graph.edges.filter(edge => edge.host_process_id === selected || edge.source_id === `p:${selected}` || edge.target_id === `p:${selected}`);
     const nodes = new Map(graph.nodes.map(node => [node.id, node]));
@@ -7729,7 +7854,8 @@ async function openGraph(activity) {
       });
       content.replaceChildren(flowProviderSources(context, providerPicker), target, inspector);
     }
-    if (restoreFocus) {
+    if (optionsFocused) inspectorOptions.querySelector('summary').focus({ preventScroll: true });
+    else if (restoreFocus) {
       const sameControl = focusKey && chart.querySelector(`[data-graph-focus="${CSS.escape(focusKey)}"]`);
       (sameControl || chart.querySelector('.network-card.selected') || canvas.querySelector('.graph-scroll')).focus({ preventScroll: true });
     }
@@ -8319,7 +8445,7 @@ function activityFlowsPanel(activity, title, elementary, selectedFlow) {
     if (writable) titleActions.prepend(button('Add flow', event => {
       if (canLeaveView()) revealActivityEditor(flowActions(activity, undefined, event.currentTarget), title);
     }, 'primary-button'));
-    else titleActions.append(button('Copy Scenario Difference File data', () => copyFlowData(activity)));
+    else titleActions.append(actionGroup('Flow tools', [button('Copy Scenario Difference File data', () => copyFlowData(activity))]));
   }
   const showSelection = activity.flows.length > 1 || Boolean(selectedFlow);
   const selection = new Map(selectedFlow ? [[selectedFlow.id, selectedFlow]] : []);
@@ -8374,7 +8500,7 @@ function activityFlowsPanel(activity, title, elementary, selectedFlow) {
   const amountEditors = new Map(activity.flows.filter(flow => flow.editable)
     .map(flow => [flow.id, flowAmount(activity, flow, () => updateRows())]));
   const columns = [
-    ['amount', 'Amount', flow => amountEditors.get(flow.id)?.form || String(flow.amount ?? ''), flow => flow.amount],
+    ['amount', 'Amount', flow => amountEditors.get(flow.id)?.form || flowAmountLabel(flow.amount), flow => flow.amount],
     ['unit', 'Unit', flow => flow.unit],
     ['product', 'Product or flow', flow => {
       const product = flow.providerId ? button(flow.product, () => openActivity(flow.providerId), 'text-button') : flow.product;
@@ -8699,22 +8825,24 @@ async function migrateFlowColumns(appearance) {
 }
 
 function flowColumnChooser(tables, columns, offset) {
-  const options = node('details', 'inventory-column-options');
-  const summary = node('summary', '', 'Flow columns');
-  summary.prepend(node('span', 'activity-tool-icon columns-icon'));
-  options.append(summary);
   const choices = node('div', 'flow-column-choices');
+  const options = optionDisclosure('Flow columns', choices);
+  options.classList.add('inventory-column-options');
+  options.querySelector('summary').prepend(node('span', 'activity-tool-icon columns-icon'));
   const groups = new Map();
   for (const [index, [name, label]] of columns.entries()) {
     if (!name) continue;
     if (!groups.has(name)) groups.set(name, { label: name === 'properties' ? 'Product properties' : label, indices: [] });
     groups.get(name).indices.push(index + offset);
   }
+  const defaultColumns = ['amount', 'unit', 'product', 'provider', 'location', 'type'];
+  const customized = new Set();
   for (const table of tables) {
     const { direction } = table;
     let visible = new Set(preferences.appearance.flow_columns?.[direction] ??
-      legacyFlowColumns(direction) ?? ['amount', 'unit', 'product', 'provider', 'location', 'type']);
-    const fields = node('fieldset', '', node('legend', '', table.section.getAttribute('aria-label')));
+      legacyFlowColumns(direction) ?? defaultColumns);
+    const directionName = table.section.getAttribute('aria-label');
+    const fields = node('fieldset', '', node('legend', '', directionName));
     const grid = table.body.closest('table');
     const controls = new Map();
     const setCells = (row, name, indices) => {
@@ -8738,6 +8866,9 @@ function flowColumnChooser(tables, columns, offset) {
         else if (visible.has(name)) widths.push(`var(--flow-${name}-width, var(--flow-metadata-width))`);
       }
       grid.style.setProperty('--flow-table-min-width', `calc(${widths.join(' + ')})`);
+      if ([...groups.keys()].some(name => visible.has(name) !== defaultColumns.includes(name))) customized.add(directionName);
+      else customized.delete(directionName);
+      describeOptions(options, customized.size ? `Custom columns · ${[...customized].join(' and ')}` : '');
     };
     applyVisibility();
     for (const [name, { label }] of groups) {
@@ -8766,7 +8897,6 @@ function flowColumnChooser(tables, columns, offset) {
     }
     choices.append(fields);
   }
-  options.append(choices);
   return options;
 }
 
@@ -9120,8 +9250,8 @@ function allocationPanel(activity) {
     catch (error) { showMessage(error.message, true); }
     finally { submit.disabled = false; }
   });
-  content.append(form, propertyControls, editor, factors);
-  return panel('Allocation', content);
+  content.append(optionDisclosure('Edit allocation', form, propertyControls, editor, factors));
+  return panel(`Allocation · ${activity.allocation.basis}`, content);
 }
 
 function allocationPropertyForm(activity, previous, save) {
@@ -9259,6 +9389,7 @@ function consumersPanel(activity) {
       });
       return visible.map(([field]) => {
         if (!field) return control;
+        if (field === 'amount') return flowAmountLabel(item.amount);
         if (field === 'name') return button(item.name, () => openActivity(item.id), 'text-button');
         return item[field];
       });
@@ -9474,7 +9605,6 @@ function download(filename, contents, type) {
 }
 
 function plotExports(filename, plot, rules = '', label = 'Download', { background = false, copyLabel = 'Copy plot image', captions = [] } = {}) {
-  const tools = node('div', 'graph-controls');
   const captionHeight = captions.length ? captions.length * 22 + 12 : 0;
   const dimensions = () => ({
     width: Math.max(plot.viewBox.baseVal.width, ...captions.map(line => line.length * 8 + 32)),
@@ -9530,18 +9660,18 @@ function plotExports(filename, plot, rules = '', label = 'Download', { backgroun
       return blob;
     } finally { URL.revokeObjectURL(url); }
   };
-  tools.append(button(`${label} SVG`, () => downloadBlob(`${filename}.svg`, graphic())));
-  tools.append(button(`${label} PNG`, async () => {
+  const svg = button(`${label} SVG`, () => downloadBlob(`${filename}.svg`, graphic()));
+  const raster = button(`${label} PNG`, async () => {
     try { downloadBlob(`${filename}.png`, await png()); }
     catch (error) { showMessage(error.message, true); }
-  }));
-  tools.append(button(copyLabel, async () => {
+  });
+  const copy = button(copyLabel, async () => {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png(true) })]);
       showMessage(copyLabel === 'Copy graph image' ? 'Graph image copied.' : 'Plot image copied.');
     } catch (error) { showMessage(error.message, true); }
-  }));
-  return tools;
+  });
+  return actionGroup(label === 'Download graph' ? 'Export graph' : 'Export plot', [svg, raster, copy]);
 }
 
 function copyText(text) {
@@ -9623,6 +9753,7 @@ function selectableResultTable(scroll, headers, values, {
     }
     const amount = count();
     copyCells.disabled = copyHeadings.disabled = !amount;
+    actions.hidden = !amount;
     status.textContent = amount ? amount + (amount === 1 ? ' cell selected' : ' cells selected') : '';
   };
   update();
@@ -10035,8 +10166,10 @@ function scoreOverviewPanel() {
   const handoff = resultHandoff(source, 'Score to open', row =>
     (categoryLabel.hidden || row.categoryIndex === Number(methods.value)) &&
     (scenarioLabel.hidden || row.scenario === scenarioNames[Number(scenarios.value)]));
-  controls.append(settingsField('Compare', compare), categoryLabel, scenarioLabel, settingsField('Values', values),
-    settingsField('Display', display), flipLabel, horizontalLabel, fullLabel);
+  const presentation = optionDisclosure('Display options',
+    node('div', 'result-option-fields', settingsField('Values', values)));
+  presentation.lastElementChild.append(settingsField('Display', display), flipLabel, horizontalLabel, fullLabel);
+  controls.append(settingsField('Compare', compare), categoryLabel, scenarioLabel, presentation);
   const contents = node('div');
   const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 });
   const downloadAll = button('Download CSV', () => {
@@ -10060,8 +10193,12 @@ function scoreOverviewPanel() {
       scenarioLabel.hidden = !scenarioNames.length || !['reference_flows', 'flows_x_methods'].includes(mode);
       flipLabel.hidden = mode === 'reference_flows';
       horizontalLabel.hidden = fullLabel.hidden = display.value !== 'plot';
+      describeOptions(presentation, [display.selectedOptions[0].text, values.selectedOptions[0].text,
+        !flipLabel.hidden && flip.checked && 'Flipped groups',
+        !horizontalLabel.hidden && horizontal.checked && 'Horizontal bars',
+        !fullLabel.hidden && full.checked && 'Full labels'].filter(Boolean).join(' · '));
       handoff.refresh();
-      const tools = node('div', 'graph-controls score-comparison-actions');
+      const exportActions = [];
       const filename = safeFilename(data.filename);
       const comparisonFile = async extension => {
         const response = await fetch(`/api/results/scores/${extension}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -10069,18 +10206,19 @@ function scoreOverviewPanel() {
         return response;
       };
       for (const [name, extension] of [['CSV', 'csv'], ['Excel', 'xlsx']]) {
-        tools.append(button(`Download comparison ${name}`, async () => {
+        exportActions.push(button(`Download comparison ${name}`, async () => {
           try { downloadBlob(`${filename}.${extension}`, await (await comparisonFile(extension)).blob()); }
           catch (error) { showMessage(error.message, true); }
         }));
       }
-      tools.append(button('Copy comparison table', async () => {
+      exportActions.push(button('Copy comparison table', async () => {
         try {
           await copyText(comparisonFile('tsv').then(response => response.text()));
           showMessage('Score comparison copied.');
         } catch (error) { showMessage(error.message, true); }
       }));
-      contents.append(tools);
+      contents.append(node('div', 'graph-controls score-comparison-actions',
+        actionGroup('Export comparison', exportActions)));
       if (display.value === 'plot') {
         data.panels.forEach((plot, index) => {
           const chart = scoreChart(plot, horizontal.checked, full.checked, values.value === 'relative');
@@ -10117,7 +10255,7 @@ function scoreOverviewPanel() {
   };
   controls.addEventListener('change', render);
   queueMicrotask(render);
-  const section = panel('LCA scores', [controls, handoff.controls, contents], downloadAll);
+  const section = panel('LCA scores', [controls, handoff.controls, contents], actionGroup('Export scores', [downloadAll]));
   section.classList.add('score-overview');
   return section;
 }
@@ -10302,28 +10440,29 @@ function comparisonPanel(kind, title, source) {
         return response;
       };
       const filename = safeFilename(result.filename);
-      const exports = node('div', 'graph-controls');
+      const exportActions = [];
       for (const [format, label] of [['csv', 'CSV'], ['xlsx', 'Excel']]) {
-        exports.append(button(`Download comparison ${label}`, async () => {
+        exportActions.push(button(`Download comparison ${label}`, async () => {
           try { downloadBlob(`${filename}.${format}`, await (await file(format)).blob()); }
           catch (error) { showMessage(error.message, true); }
         }));
       }
-      exports.append(button('Copy comparison table', async () => {
+      exportActions.push(button('Copy comparison table', async () => {
         try {
           await copyText(file('tsv').then(response => response.text()));
           showMessage('Contribution comparison copied.');
         } catch (error) { showMessage(error.message, true); }
       }));
+      const tools = node('div', 'graph-controls', actionGroup('Export comparison', exportActions));
       if (asTable) {
         const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 });
         const grid = table(result.headers, result.rows.map(row =>
           row.map(value => typeof value === 'number' ? number.format(value) : value)));
-        output.replaceChildren(exports, selectableResultTable(grid, result.headers, result.rows));
+        output.replaceChildren(tools, selectableResultTable(grid, result.headers, result.rows));
       } else {
         const chart = scoreChart(result.plot, horizontalBars, fullLabels, relative);
-        exports.append(plotExports(filename, chart.firstElementChild));
-        output.replaceChildren(exports, chart);
+        tools.append(plotExports(filename, chart.firstElementChild));
+        output.replaceChildren(tools, chart);
       }
     } catch (error) {
       if (sequence !== current) return;
@@ -10353,8 +10492,10 @@ function inventoryPanel() {
   search.type = 'search';
   const apply = node('button', 'primary-button', 'Apply filters');
   apply.type = 'submit';
-  form.append(zeroField, settingsField('Filter inventory', search), apply);
+  const inventoryOptions = optionDisclosure('Inventory filters', coverage.closest('label'), zeroField);
+  form.append(settingsField('Filter inventory', search), apply, inventoryOptions);
   const advanced = node('details', 'inventory-column-options', node('summary', '', 'Column filters and sorting'));
+  bindDisclosureEscape(advanced);
   advanced.hidden = true;
   const filters = node('div');
   const [multiSortField, multiSort] = settingCheckbox('Keep existing sort columns', false);
@@ -10389,6 +10530,14 @@ function inventoryPanel() {
       const data = await request(`results/inventory?${pageQuery}`);
       if (current !== revision) return;
       appliedQuery = query;
+      const appliedCoverage = query.get('coverage');
+      describeOptions(inventoryOptions, [
+        appliedCoverage !== 'all' && [...coverage.options].find(option => option.value === appliedCoverage)?.text,
+        query.get('hideZeros') === 'true' && 'Zero rows hidden',
+      ].filter(Boolean).join(' · '));
+      const appliedFilters = Object.keys(JSON.parse(query.get('columnFilters') || '{}'));
+      if (appliedFilters.length) describeOptions(advanced, `${appliedFilters.length} column ${appliedFilters.length === 1 ? 'filter' : 'filters'}`);
+      else describeOptions(advanced, '');
       const inventory = query.get('inventory');
       const columns = data.headings.map((label, index) => ({
         label, key: data.fields[index] ?? `flow-${index - data.fields.length}`, numeric: index >= data.fields.length,
@@ -10450,22 +10599,21 @@ function inventoryPanel() {
         next.disabled = offset + rows.length >= data.total;
         navigation.append(node('span', 'muted', `${offset + 1}–${offset + rows.length} of ${data.total}`), previous, next);
       }
-      const coverage = query.get('coverage');
       const filename = safeFilename([source.setup, 'inventory', query.get('inventory'), query.get('scenario'),
-        coverage === 'all' ? '' : `${coverage}-CFs`, query.get('hideZeros') === 'true' ? 'no-zeros' : ''].filter(Boolean).join('-'));
+        appliedCoverage === 'all' ? '' : `${appliedCoverage}-CFs`, query.get('hideZeros') === 'true' ? 'no-zeros' : ''].filter(Boolean).join('-'));
       const getExport = async extension => {
         const response = await fetch(`/api/results/inventory/${extension}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
         if (!response.ok) await readResponse(response);
         return response;
       };
-      const exports = node('div', 'graph-controls');
+      const exportActions = [];
       for (const [extension, label] of [['csv', 'CSV'], ['xlsx', 'Excel']]) {
-        exports.append(button(`Download table ${label}`, async () => {
+        exportActions.push(button(`Download table ${label}`, async () => {
           try { downloadBlob(`${filename}.${extension}`, await (await getExport(extension)).blob()); }
           catch (error) { showMessage(error.message, true); }
         }));
       }
-      exports.append(button('Copy table', async () => {
+      exportActions.push(button('Copy table', async () => {
         try {
           await copyText(getExport('tsv').then(response => response.text()));
           showMessage('Result table copied.');
@@ -10475,7 +10623,7 @@ function inventoryPanel() {
         offset, total: data.total, selection: cellSelection, key: query.toString(),
         allRows: async () => d3.tsvParseRows(await (await getExport('tsv')).text()).slice(1),
       }) : grid;
-      content.replaceChildren(result, navigation, exports);
+      content.replaceChildren(result, navigation, node('div', 'graph-controls', actionGroup('Export inventory', exportActions)));
       focusTarget?.focus({ preventScroll: true });
     } catch (error) {
       if (current === revision) content.replaceChildren(node('p', 'empty', error.message));
@@ -10637,8 +10785,11 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
   const apply = node('button', 'primary-button', 'Apply filters');
   apply.type = 'submit';
   if (caseIndex === undefined) form.append(settingsField('Reference flow, category and scenario', result));
-  form.append(settingsField('Filter rows', query),
-    settingsField('Group by', group), settingsField('Minimum share (%)', cutoff), settingsField('Display', display), settingsField('Values', transform), apply);
+  const filters = node('div', 'result-option-fields', settingsField('Filter rows', query));
+  filters.append(settingsField('Group by', group), settingsField('Minimum share (%)', cutoff),
+    settingsField('Display', display), settingsField('Values', transform), apply);
+  const presentation = optionDisclosure('Display and filters', filters);
+  form.append(presentation);
   content.append(form, scroll);
   let sequence = 0;
   const render = async (offset = 0, selection = settings(), chart = display.value === 'chart') => {
@@ -10652,6 +10803,13 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
       if (renderedSelection) pageQuery.set('selected', renderedSelection);
       const page = await request(`results/table?${pageQuery}`);
       if (sequence !== current) return;
+      const grouping = [...group.options].find(option => option.value === selection.get('group'));
+      describeOptions(presentation, [display.selectedOptions[0].text,
+        grouping?.value !== 'none' && grouping?.text,
+        selection.get('q') && `Filter: ${selection.get('q')}`,
+        Number(selection.get('cutoff')) > 0 && `Minimum share ${selection.get('cutoff')}%`,
+        selection.get('values') === 'relative' && 'Relative values',
+      ].filter(Boolean).join(' · '));
       const resolved = page.selected?.row;
       if (resolved?.id === linked?.[resultKind]?.id && resolved) linked[resultKind] = resolved;
       if (!page.rows.length) {
@@ -10742,19 +10900,21 @@ function detailedResultsPanel(resultKind, title, source, caseIndex) {
         allRows: async () => d3.tsvParseRows(await (await fetchTable('tsv')).text()).slice(1)
           .map(row => fields.map(field => row[exportFields.indexOf(field)])),
       });
-      const exports = node('div', contribution ? 'graph-controls ranking-exports' : 'graph-controls');
+      const exportActions = [];
       for (const [extension, label] of [['csv', 'CSV'], ['xlsx', 'Excel']]) {
-        exports.append(button(`Download table ${label}`, async () => {
+        exportActions.push(button(`Download table ${label}`, async () => {
           try { downloadBlob(`${name}.${extension}`, await (await fetchTable(extension)).blob()); }
           catch (error) { showMessage(error.message, true); }
         }));
       }
-      exports.append(button('Copy table', async () => {
+      exportActions.push(button('Copy table', async () => {
         try {
           await copyText(fetchTable('tsv').then(response => response.text()));
           showMessage('Result table copied.');
         } catch (error) { showMessage(error.message, true); }
       }));
+      const exports = node('div', contribution ? 'graph-controls ranking-exports' : 'graph-controls',
+        actionGroup('Export table', exportActions));
       const displayParts = [];
       let rankingPanel;
       if (chart || combined) {
@@ -11106,16 +11266,27 @@ function monteCarloPage(source, previous) {
     form.append(settingsField('Scenario', scenario));
   }
   const sources = new Map();
-  form.append(settingsField('Iterations', iterations), settingsField('Random seed (optional)', seed));
+  form.append(settingsField('Iterations', iterations));
+  const advanced = node('div', 'result-option-fields', settingsField('Random seed (optional)', seed));
   for (const [key, label] of [['technosphere', 'Technosphere'], ['biosphere', 'Biosphere'], ['cf', 'Characterization factors'], ['parameters', 'Parameters']]) {
     const [field, checkbox] = settingCheckbox(label, previous?.result.includes[key] ?? true);
     sources.set(key, checkbox);
-    form.append(field);
+    advanced.append(field);
   }
+  const simulationOptions = optionDisclosure('Simulation options', advanced);
+  const describeSimulation = () => {
+    const excluded = [...sources.values()].filter(input => !input.checked).length;
+    describeOptions(simulationOptions, [seed.value && `Seed ${seed.value}`,
+      excluded && `${excluded} uncertainty sources excluded`].filter(Boolean).join(' · '));
+  };
+  advanced.addEventListener('input', describeSimulation);
+  describeSimulation();
+  form.append(simulationOptions);
   const run = node('button', 'primary-button', 'Run Monte Carlo');
   run.type = 'submit';
   const stop = button('Stop', () => {});
   stop.disabled = true;
+  stop.hidden = true;
   const status = node('p', 'muted');
   status.setAttribute('aria-live', 'polite');
   const stale = node('p', 'muted');
@@ -11182,19 +11353,21 @@ function monteCarloResults(job) {
     display.replaceChildren(stats, node('div', 'graph-scroll', histogram), plotExports(exportName(item, single), histogram));
   };
   tools.addEventListener('change', render);
-  tools.append(settingsField('Reference flow and category', selected), settingsField('Display', mode), labelsField,
+  const options = optionDisclosure('Display options', settingsField('Display', mode), labelsField);
+  const describeDisplay = () => describeOptions(options, mode.selectedOptions[0].text);
+  mode.addEventListener('change', describeDisplay);
+  describeDisplay();
+  tools.append(settingsField('Reference flow and category', selected), options, actionGroup('Export simulation', [
     analysisDownload(job, 'CSV', 'csv', exportSelection), analysisDownload(job, 'Excel', 'xlsx', exportSelection),
+    analysisDownload(job, 'full simulation CSV', 'csv'), analysisDownload(job, 'full simulation Excel', 'xlsx'),
+  ]),
     button('Open in Sensitivity Analysis', () => {
       const source = calculation;
       const index = source.scores.findIndex(score => sameSimulationCase(score, selectedCase(), job.result.scenario));
       if (!setResultCase(source, index)) return showMessage('This simulation’s Result case is unavailable.', true);
       openSensitivity(job.id);
     }));
-  const complete = node('details', 'inventory-column-options', node('summary', '', 'All impact categories'));
-  const downloads = node('div', 'project-form', analysisDownload(job, 'full simulation CSV', 'csv'));
-  downloads.append(analysisDownload(job, 'full simulation Excel', 'xlsx'));
-  complete.append(downloads);
-  content.append(tools, complete, display);
+  content.append(tools, display);
   render();
   const { iterations, seed, scenario } = job.result;
   const count = iterations === 1 ? '1 iteration' : `${iterations} iterations`;
@@ -11336,7 +11509,7 @@ function sensitivitySettings(source, index, job, simulationCase) {
     provenance.technosphereCutoff === values.technosphereCutoff && provenance.biosphereCutoff === values.biosphereCutoff;
   const panelFor = report => sensitivityResults(report, source, index);
   const showReport = report => {
-    output.replaceChildren(report.panel);
+    if (output.firstElementChild !== report.panel) output.replaceChildren(report.panel);
     updateAddress(report.id);
   };
   const render = async () => {
@@ -11373,15 +11546,19 @@ function sensitivitySettings(source, index, job, simulationCase) {
     if (!start.disabled) status.textContent = '';
     render();
   };
-  gsa.append(settingsField('Technosphere cutoff (%)', technosphere),
-    settingsField('Biosphere cutoff (%)', biosphere), start, stop, status);
+  const cutoffs = optionDisclosure('Analysis cutoffs', settingsField('Technosphere cutoff (%)', technosphere),
+    settingsField('Biosphere cutoff (%)', biosphere));
+  const describeCutoffs = () => describeOptions(cutoffs, `Technosphere ${technosphere.value}% · Biosphere ${biosphere.value}%`);
+  gsa.addEventListener('input', describeCutoffs);
+  describeCutoffs();
+  gsa.append(cutoffs, start, stop, status);
   gsa.addEventListener('change', settingsChanged);
   gsa.addEventListener('submit', event => {
     event.preventDefault();
     const selection = inputs();
     const key = JSON.stringify(selection);
     runAnalysis('results/sensitivity', { id: job.id, ...selection }, status, start, stop, report => {
-      reports.set(key, { id: report.id, panel: panelFor(report) });
+      if (reports.get(key)?.id !== report.id) reports.set(key, { id: report.id, panel: panelFor(report) });
       if (key !== inputKey()) status.textContent = '';
       render();
     });
@@ -11394,6 +11571,7 @@ function sensitivitySettings(source, index, job, simulationCase) {
     if (provenance?.simulation === job.id && provenance.case === index) {
       technosphere.value = Number((provenance.technosphereCutoff * 100).toPrecision(15));
       biosphere.value = Number((provenance.biosphereCutoff * 100).toPrecision(15));
+      describeCutoffs();
       reports.set(inputKey(), { id: preferred.id, panel: panelFor(preferred) });
     }
     render();
@@ -11424,10 +11602,7 @@ function sensitivityInputLabel(name, type) {
 function sensitivityResults(job, source, caseIndex) {
   const result = job.result;
   const filename = safeFilename(`${result.setup}-Sensitivity-${result.reference}-${result.category}-${result.scenario || 'baseline'}`);
-  const tools = node('div', 'graph-controls');
-  tools.append(analysisDownload(job, 'CSV files', 'csv', () => ({ filename: `${filename}.zip` })),
-    analysisDownload(job, 'Excel', 'xlsx', () => ({ filename: `${filename}.xlsx` })));
-  tools.append(button('Copy sensitivity table', async () => {
+  const copy = button('Copy sensitivity table', async () => {
     try {
       const query = new URLSearchParams({ id: job.id, format: 'tsv' });
       const text = fetch(`/api/results/analysis-file?${query}`, { headers: { Authorization: `Bearer ${token}` } }).then(async reply => {
@@ -11437,7 +11612,7 @@ function sensitivityResults(job, source, caseIndex) {
       await copyText(text);
       showMessage('Sensitivity table copied.');
     } catch (error) { showMessage(error.message, true); }
-  }));
+  });
   const provenance = result.provenance;
   const uncertainty = Object.entries(result.includes || {}).filter(([, enabled]) => enabled)
     .map(([key]) => ({ cf: 'characterization factors' })[key] || key).join(', ');
@@ -11531,6 +11706,7 @@ function sensitivityResults(job, source, caseIndex) {
   const settings = node('div', 'project-form');
   const presentationField = settingsField('Sensitivity plot', presentation);
   settings.append(plotField, tableField, presentationField, limitField, orientationField, labelsField);
+  const display = optionDisclosure('Display options', settings);
   const inputs = result.rows.flatMap((row, index) => {
     if (!Number.isFinite(row[delta]) || !Number.isFinite(row[confidence])) return [];
     return [{ index, name: row[name], kind: row[kind], delta: row[delta],
@@ -11543,6 +11719,10 @@ function sensitivityResults(job, source, caseIndex) {
     layout.classList.toggle('analysis-views-split', !chart.hidden && !reportTable.hidden);
     limitField.hidden = labelsField.hidden = presentationField.hidden = chart.hidden;
     orientationField.hidden = chart.hidden || presentation.value === 'intervals';
+    describeOptions(display, [
+      showPlot.checked && presentation.selectedOptions[0].text,
+      showTable.checked && 'Table',
+    ].filter(Boolean).join(' · ') || 'Plot and table hidden');
     if (chart.hidden || !maximum.validity.valid || !maximum.value) return;
     const plotted = inputs.slice(0, maximum.valueAsNumber);
     if (!plotted.length) {
@@ -11577,9 +11757,13 @@ function sensitivityResults(job, source, caseIndex) {
     ], 'report-provenance');
     content.append(metrics);
   }
-  content.append(settings, inspector, layout);
+  content.append(display, inspector, layout);
   render();
-  const report = panel('Global sensitivity results', content, tools);
+  const report = panel('Global sensitivity results', content, actionGroup('Export sensitivity results', [
+    analysisDownload(job, 'CSV files', 'csv', () => ({ filename: `${filename}.zip` })),
+    analysisDownload(job, 'Excel', 'xlsx', () => ({ filename: `${filename}.xlsx` })),
+    copy,
+  ]));
   report.classList.add('analysis-result-surface', 'sensitivity-result-surface');
   return report;
 }
@@ -11802,7 +11986,7 @@ function openTraversal(kind, existing) {
   target.type = 'number';
   target.required = true;
   const targets = {
-    tier: { min: kind === 'tree' ? 1 : 0, max: 20, step: 1, defaultValue: kind === 'tree' ? 3 : 1 },
+    tier: { min: kind === 'tree' ? 1 : 0, max: 20, step: 1, defaultValue: 3 },
     path: { min: 0.1, max: 100, step: 0.1, defaultValue: 1 },
     cumulative: { min: 1, max: 99, step: 1, defaultValue: 50 },
   };
@@ -11832,9 +12016,25 @@ function openTraversal(kind, existing) {
   stop.disabled = true;
   const status = node('p', 'muted traversal-status');
   status.setAttribute('aria-live', 'polite');
-  controls.append(settingsField('Engine cutoff (%)', cutoff),
-    settingsField('Adjust by', mode), settingsField('Target', target), settingsField('Color by', color), settingsField('Aggregate plot by', aggregate), submit, stop);
-  if (kind === 'tree') controls.append(plotField, tableField);
+  const graphFields = node('div', 'result-option-fields', settingsField('Engine cutoff (%)', cutoff));
+  graphFields.append(settingsField('Adjust by', mode), settingsField('Target', target),
+    settingsField('Color by', color), settingsField('Aggregate plot by', aggregate));
+  if (kind === 'tree') graphFields.append(plotField, tableField);
+  const graphOptions = optionDisclosure('Graph options', graphFields);
+  const graphSettings = () => ({ cutoff: Number(cutoff.value), mode: mode.value,
+    target: target.valueAsNumber, color: color.value, aggregate: aggregate.value });
+  const describeGraph = () => {
+    describeOptions(graphOptions, [
+      target.value && `${mode.selectedOptions[0].text} ${target.value}`,
+      cutoff.value && `Engine cutoff ${cutoff.value}%`,
+      color.value !== 'direct' && color.selectedOptions[0].text,
+      aggregate.value && `By ${aggregate.selectedOptions[0].text}`,
+    ].filter(Boolean).join(' · '));
+  };
+  graphFields.addEventListener('input', describeGraph);
+  graphFields.addEventListener('change', describeGraph);
+  controls.append(graphOptions, submit, stop);
+  stop.hidden = true;
   controls.classList.add('traversal-controls');
   const content = node('div', 'traversal-content');
   let task;
@@ -11888,6 +12088,7 @@ function openTraversal(kind, existing) {
     if (!submit.disabled) status.textContent = task.partial ? 'Partial traversal' : '';
   };
   const watch = running => {
+    stop.hidden = false;
     submit.disabled = true;
     stop.disabled = running.stopRequested;
     render();
@@ -11900,6 +12101,7 @@ function openTraversal(kind, existing) {
     running.done.then(failure => {
       if (viewId !== viewSequence) return;
       stop.disabled = true;
+      stop.hidden = true;
       submit.disabled = false;
       task = traversalViews.get(key)?.result;
       render();
@@ -11909,9 +12111,7 @@ function openTraversal(kind, existing) {
   const load = async ({ initial = false, branch } = {}) => {
     if (traversalRuns.has(key)) return;
     const previous = traversalViews.get(key);
-    const options = branch == null
-      ? { cutoff: Number(cutoff.value), mode: mode.value, target: target.valueAsNumber, color: color.value, aggregate: aggregate.value }
-      : previous.options;
+    const options = branch == null ? graphSettings() : previous.options;
     const running = { message: branch == null ? `Calculating ${label}…` : 'Expanding suppliers…', stopRequested: false };
     traversalRuns.set(key, running);
     running.done = (async () => {
@@ -11948,6 +12148,7 @@ function openTraversal(kind, existing) {
     const savedMode = Object.hasOwn(targets, options.mode);
     mode.value = savedMode ? options.mode : 'tier';
     setTarget(savedMode ? options.target : undefined);
+    describeGraph();
     if (state) {
       task = state.result;
       render();
@@ -11988,7 +12189,7 @@ function newTraversalState(result, previous) {
   return { result, options: result.options || {}, selected, history,
     included: new Set(result.graph.nodes.map(node => node.id)), useAll: false,
     plot: previous?.plot ?? (result.view === 'tree' ? 'branches' : 'network'),
-    sankeyScope: previous?.sankeyScope ?? 'focus',
+    sankeyScope: previous?.sankeyScope ?? 'all',
     showPlot: previous?.showPlot ?? true, showTable: previous?.showTable ?? true,
     presentation: previous?.presentation ?? { direction: 'vertical', flows: true, absolute: true, relative: true },
     viewports: previous?.viewports ?? new Map(), showMinimap: previous?.showMinimap ?? false,
@@ -12047,29 +12248,42 @@ function contextActions(container, label) {
     enabled[(index + delta + enabled.length) % enabled.length].focus({ preventScroll: true });
   });
   menu.addEventListener('focusout', event => {
-    if (!menu.contains(event.relatedTarget)) close();
+    if (menu.contains(event.relatedTarget)) return;
+    close();
+    if (event.relatedTarget) return;
+    const anchor = trigger;
+    requestAnimationFrame(() => {
+      if (anchor === trigger && anchor?.isConnected && document.activeElement === document.body) {
+        anchor.focus({ preventScroll: true });
+      }
+    });
   });
   container.addEventListener('pointerdown', event => {
-    if (!menu.contains(event.target)) close();
+    if (!menu.contains(event.target) && !trigger?.contains(event.target)) close();
   }, true);
-  const show = (anchor, event, options) => {
+  menu.addEventListener('click', event => {
+    if (event.target.closest('button')?.parentElement === menu) dismiss();
+  }, true);
+  const show = (anchor, event, options, alignToAnchor = false) => {
     close();
     trigger = anchor;
     trigger.focus({ preventScroll: true });
-    menu.replaceChildren(...options.map(([text, action, disabled = false]) => {
-      const control = button(text, () => { dismiss(); action(); });
+    menu.replaceChildren(...options.map(option => {
+      if (option instanceof HTMLElement) return option;
+      const [text, action, disabled = false] = option;
+      const control = button(text, () => action());
       control.disabled = disabled;
       return control;
     }));
     menu.showPopover();
     const bounds = trigger.getBoundingClientRect();
-    const x = event.type === 'keydown' || !event.clientX ? bounds.left : event.clientX;
-    const y = event.type === 'keydown' || !event.clientY ? bounds.bottom : event.clientY;
+    const x = alignToAnchor || event.type === 'keydown' || !event.clientX ? bounds.left : event.clientX;
+    const y = alignToAnchor || event.type === 'keydown' || !event.clientY ? bounds.bottom : event.clientY;
     menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
     (menu.querySelector('button:not(:disabled)') || menu).focus({ preventScroll: true });
   };
-  return { menu, show };
+  return { menu, show, dismiss };
 }
 
 function sankeyProcessActions(container) {
@@ -12113,24 +12327,6 @@ function signedImpactGlyph(value, scale) {
     svgNode('rect', { x: Math.min(...ends), y: 3, width: Math.abs(ends[0] - ends[1]), height: 7, rx: 2,
       fill: value < 0 ? 'var(--negative-bar)' : 'var(--positive-bar)' }));
   return svg;
-}
-
-function compactTraversalExports(controls) {
-  const labels = {
-    'Download graph SVG': 'Graph SVG',
-    'Download graph PNG': 'Graph PNG',
-    'Copy graph image': 'Copy image',
-    'Download traversal CSV': 'Table CSV',
-    'Download traversal Excel': 'Table Excel',
-    'Copy traversal table': 'Copy table',
-  };
-  for (const action of controls.querySelectorAll('button')) {
-    const label = action.textContent;
-    if (!Object.hasOwn(labels, label)) continue;
-    action.setAttribute('aria-label', label);
-    action.title = label;
-    action.textContent = labels[label];
-  }
 }
 
 function branchProfilePlot(rows, extent, unit, selected) {
@@ -12315,6 +12511,12 @@ function traversalResults(result, state, render, expand, busy, source) {
     scope.dataset.resultFocus = 'sankey-scope';
     scope.addEventListener('change', () => { state.sankeyScope = scope.value; render(); });
     graphControls.append(settingsField('Sankey view', scope));
+    if (state.sankeyScope === 'focus') graphControls.append(button('Return to full graph', () => {
+      const surface = container.parentElement;
+      state.sankeyScope = 'all';
+      render();
+      surface?.querySelector('[data-result-focus="sankey-scope"]')?.focus();
+    }));
     if (active) {
       const connections = edges.filter(edge => edge.source_id === active.id || edge.target_id === active.id);
       const links = connections.map(edge => {
@@ -12396,7 +12598,6 @@ function traversalResults(result, state, render, expand, busy, source) {
       if (tree) canvas.prepend(legend);
       else canvas.append(legend);
     }
-    compactTraversalExports(graphControls);
     if (!tree) {
       graphControls.classList.add('traversal-main-tools');
       container.append(graphControls);
@@ -12417,6 +12618,7 @@ function traversalResults(result, state, render, expand, busy, source) {
   if ((state.showTable || (branches && state.showPlot)) && nodes.length) {
     const controls = node('div', 'graph-controls');
     if (branches) controls.append(...graphControls.children);
+    const tableExports = [];
     const exportRows = async format => {
       const response = await fetch('/api/results/traversal/export', {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -12427,17 +12629,18 @@ function traversalResults(result, state, render, expand, busy, source) {
       return response;
     };
     for (const [extension, label] of [['csv', 'CSV'], ['xlsx', 'Excel']]) {
-      controls.append(button(`Download traversal ${label}`, async () => {
+      tableExports.push(button(`Download traversal ${label}`, async () => {
         try { downloadBlob(`${basename}-traversal.${extension}`, await (await exportRows(extension)).blob()); }
         catch (error) { showMessage(error.message, true); }
       }));
     }
-    controls.append(button('Copy traversal table', async () => {
+    tableExports.push(button('Copy traversal table', async () => {
       try {
         await copyText(exportRows('tsv').then(response => response.text()));
         showMessage('Traversal table copied.');
       } catch (error) { showMessage(error.message, true); }
     }));
+    controls.append(actionGroup('Export table', tableExports));
     const connections = new Map();
     for (const edge of edges) {
       if (!connections.has(edge.source_id)) connections.set(edge.source_id, edge);
@@ -12525,7 +12728,6 @@ function traversalResults(result, state, render, expand, busy, source) {
       grid.setAttribute('aria-label', 'Contribution Tree table');
     }
     const tablePanel = panel(branches ? 'Contribution branches' : 'Process impacts', grid, controls);
-    compactTraversalExports(controls);
     tablePanel.classList.add('traversal-table-panel');
     if (tree && layout.parentNode === container) {
       layout.classList.add('analysis-views-split');

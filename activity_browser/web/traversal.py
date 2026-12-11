@@ -52,7 +52,7 @@ def start(queue, source, values):
         raise ValueError("Choose a valid traversal display setting.")
     minimum, maximum, default = {
         "all": (0, float("inf"), 2),
-        "tier": (1, 20, 3) if kind == "tree" else (0, 20, 1),
+        "tier": (1 if kind == "tree" else 0, 20, 3),
         "path": (0.1, 100, 1),
         "cumulative": (1, 99, 50),
     }[mode]
@@ -62,9 +62,10 @@ def start(queue, source, values):
                          f"Choose a traversal target between {minimum} and {maximum}.")
     if mode in {"tier", "cumulative"} and target != int(target):
         raise ValueError("Choose a whole number for this traversal target.")
+    initial = kind == "tree" and mode == "tier" and values.get("initial") is True
     options = {"view": kind, "cutoff": cutoff, "mode": mode, "target": target, "score": score,
                "setup": source.setup, "aggregate": values.get("aggregate"), "color": values.get("color", "direct"),
-               "sourceJob": source.identifier, "case": case, "initial": values.get("initial") is True and mode == "tier"}
+               "sourceJob": source.identifier, "case": case, "initial": initial}
     previous = None
     if values.get("prior") is not None:
         previous = queue.lookup(values["prior"])

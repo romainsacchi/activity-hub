@@ -5254,10 +5254,10 @@ def test_circular_supply_keeps_tree_visits_and_unique_sankey_processes(browser_s
     assert direct == pytest.approx({"Stone quarry": 48 / 7, "Recycling supplier": 16 / 7})
 
     settings = {**context, "id": calculation["id"], "case": 0}
-    for kind, default in (("tree", 3), ("sankey", 1)):
+    for kind, initial_names in (("tree", {"Stone quarry"}), ("sankey", {"Stone quarry", "Recycling supplier"})):
         startup = complete_job(url, "/api/results/traversal", {**settings, "kind": kind, "initial": True})["result"]
-        assert startup["options"]["target"] == default
-        assert {node["name"] for node in startup["graph"]["nodes"]} == {"Stone quarry"}
+        assert startup["options"]["target"] == 3
+        assert {node["name"] for node in startup["graph"]["nodes"]} == initial_names
         for threshold, expected in ((30, {"Stone quarry", "Recycling supplier"}), (35, {"Stone quarry"})):
             filtered = complete_job(url, "/api/results/traversal", {
                 **settings, "kind": kind, "mode": "path", "target": threshold,
@@ -5404,7 +5404,7 @@ def test_traversal_expands_one_branch_on_the_original_calculation(browser_sessio
 
     for kind in ("tree", "sankey"):
         values = {**context, "id": original["id"], "case": 0, "kind": kind, "target": 1}
-        startup = complete_job(url, "/api/results/traversal", {**values, "initial": True})
+        startup = complete_job(url, "/api/results/traversal", {**values, "initial": True, "target": int(kind == "tree")})
         assert set(names(startup, "graph")) == {"Stone quarry"}
         expected = {"Stone quarry", "Gravel supplier"} if kind == "tree" else {"Stone quarry"}
         assert set(names(startup, "all")) == expected

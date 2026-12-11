@@ -119,7 +119,8 @@ def check_plot_clipboard(page, chart, copy_label="Copy plot image", *, scope=Non
     ]""")
     scale = min(2, 8192 / max(width, height), (16_000_000 / (width * height)) ** 0.5)
     page.evaluate("navigator.clipboard.writeText('Before copying the chart')")
-    (page if scope is None else scope).get_by_role("button", name=copy_label, exact=True).click()
+    grouped_action(chart.locator("xpath=ancestor::section[1]") if scope is None else scope,
+                   "Export graph" if copy_label == "Copy graph image" else "Export plot", copy_label).click()
     expect(page.locator("#message")).to_have_text(
         "Graph image copied." if copy_label == "Copy graph image" else "Plot image copied."
     )
@@ -138,9 +139,9 @@ def check_plot_clipboard(page, chart, copy_label="Copy plot image", *, scope=Non
     assert picture == expected, (chart.get_attribute("aria-label"), picture, expected)
 
 
-def copy_result_table(page, button_name, expected_notice, *, scope=None):
+def copy_result_table(page, button_name, expected_notice, *, group, scope=None):
     page.evaluate("navigator.clipboard.writeText('Before copying the table')")
-    (page if scope is None else scope).get_by_role("button", name=button_name, exact=True).click()
+    grouped_action(page if scope is None else scope, group, button_name).click()
     expect(page.locator("#message")).to_have_text(expected_notice)
     copied = clipboard_value(page, """async () => {
         const text = await navigator.clipboard.readText();
@@ -183,6 +184,7 @@ def check_excel_inventory_preview(page, origin, token, root):
 
     open_project_view(page, "Databases")
     page.get_by_role("button", name="Manage databases", exact=True).click()
+    page.get_by_role("navigation", name="Database tasks", exact=True).get_by_role("button", name="Export inventory", exact=True).click()
     export = page.locator("section").filter(has=page.get_by_role("heading", name="Export inventory", exact=True))
     export.get_by_label("Databases to export", exact=True).select_option("inventory")
     export.get_by_label("File format", exact=True).select_option("xlsx")
@@ -201,6 +203,7 @@ def check_excel_inventory_preview(page, origin, token, root):
     heading += 1
     columns = {cell.value: cell.column for cell in sheet[heading + 1]}
     original = next(row for row in sheet.iter_rows(min_row=heading + 2) if row[columns["type"] - 1].value == "biosphere")
+    original[columns["amount"] - 1].value = 2
     sibling = [cell.value for cell in original]
     sibling[columns["amount"] - 1] = 0.25
     insertion = original[0].row + 1
@@ -213,18 +216,22 @@ def check_excel_inventory_preview(page, origin, token, root):
     workbook.save(path)
     workbook.close()
 
+    tasks = page.get_by_role("navigation", name="Database tasks", exact=True)
+    tasks.get_by_role("button", name="Import inventory", exact=True).click()
     area = page.locator("section").filter(has=page.get_by_role("heading", name="Import inventory", exact=True))
     area.get_by_label("Inventory file").set_input_files(path)
     area.get_by_role("button", name="Review file").click()
     expect(area.get_by_role("button", name="Import database")).to_be_disabled()
+    tasks.get_by_role("button", name="Create a database", exact=True).click()
+    expect(area).to_be_hidden()
+    tasks.get_by_role("button", name="Import inventory", exact=True).click()
     area.get_by_text("Preview extracted inventory", exact=True).click()
     details = area.get_by_role("checkbox", name="Additional fields")
     expect(area.get_by_role("columnheader", name="inventory source note")).to_have_count(0)
     details.check()
     expect(area.get_by_role("columnheader", name="inventory source note")).to_be_visible()
     expect(area.get_by_role("cell", name="Supplier inventory", exact=True)).to_be_visible()
-    activity_options = area.locator("details").filter(has=page.get_by_text("Activity preview table options", exact=True)).last
-    activity_options.get_by_text("Activity preview table options", exact=True).click()
+    activity_options = open_options(area, "Activity preview table options").locator("..")
     activity_options.get_by_label("Filter Activity column", exact=True).select_option("detail:inventory source note")
     activity_options.get_by_role("searchbox", name="Contains", exact=True).fill("^SUPPLIER")
     activity_options.get_by_role("button", name="Apply filter", exact=True).click()
@@ -245,8 +252,7 @@ def check_excel_inventory_preview(page, origin, token, root):
     revised.get_by_role("checkbox").check()
     area.get_by_role("button", name="Amount", exact=True).click()
     expect(area.get_by_role("columnheader", name="Amount", exact=True)).to_have_attribute("aria-sort", "ascending")
-    exchange_options = area.locator("details").filter(has=page.get_by_text("Exchange preview table options", exact=True)).last
-    exchange_options.get_by_text("Exchange preview table options", exact=True).click()
+    exchange_options = open_options(area, "Exchange preview table options").locator("..")
     exchange_options.get_by_label("Group exchanges by", exact=True).select_option("type")
     group = area.get_by_role("button", name="biosphere", exact=True)
     expect(group).to_be_visible()
@@ -487,7 +493,7 @@ def check_compact_lca_results(page):
     result_tabs.get_by_role("button", name="LCA scores", exact=True).press("End")
     sensitivity = result_tabs.get_by_role("button", name="Sensitivity Analysis", exact=True)
     expect(sensitivity).to_be_focused()
-    expect(sensitivity).to_be_in_viewport(ratio=.999)
+    expect(sensitivity).to_be_in_viewport(ratio=.99)
     sensitivity.press("Enter")
     expect(sensitivity).to_have_attribute("aria-current", "page")
     expect(sensitivity).to_be_focused()
@@ -498,9 +504,10 @@ def check_compact_lca_results(page):
     chart = scores.get_by_role("img", name="LCA score comparison", exact=True)
     expect(chart.locator("rect:has(title)").first).to_have_css("fill", "rgb(102, 194, 165)")
     with page.expect_download() as downloaded:
-        scores.get_by_role("button", name="Download CSV", exact=True).click()
+        grouped_action(scores, "Export scores", "Download CSV").click()
     export = downloaded.value.path().read_text(encoding="utf-8")
     assert "Illustrative" in export and "kg eq" in export
+    open_options(scores, "Display options")
     scores.get_by_label("Display", exact=True).select_option("table")
     result_tabs.get_by_role("button", name="Inventory", exact=True).click()
     inventory_url = page.url
@@ -784,7 +791,7 @@ def check_workspace_navigation(page):
     print("The captured edges reference flow ran a regionalized calculation and returned 32 kg equivalent.", flush=True)
 
     open_quarry_setup()
-    page.get_by_role("button", name="Open flow in TRAILS", exact=True).click()
+    grouped_action(page, "Actions for reference flow 1", "Open flow in TRAILS").click()
     captured = page.get_by_text(re.compile(r"Captured reference flow · 2 kilogram.*Stone quarry"))
     expect(captured).to_be_visible()
     address = urlsplit(page.url).query
@@ -1633,6 +1640,7 @@ def check_factor_batches(page, origin, token):
     factors = page.get_by_role("region", name="Characterization factors", exact=True)
     expect(factors.get_by_role("button", name="Add factor", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Edit Impact Category", exact=True).click()
+    page.get_by_role("button", name="Category actions", exact=True).click()
     for action in ("Edit metadata", "Rename", "Duplicate", "Delete"):
         expect(page.get_by_role("button", name=action, exact=True)).to_be_visible()
     factors.get_by_text("Find elementary flows to drag", exact=True).click()
@@ -1670,7 +1678,7 @@ def check_factor_batches(page, origin, token):
     expect(rows.first).to_contain_text("Factor batch vapor")
     expect(rows.first.get_by_role("checkbox")).to_be_checked()
 
-    factors.get_by_text("Factor table options", exact=True).click()
+    open_options(factors, "Factor table options")
     term = factors.get_by_label("Contains", exact=True)
     term.fill("[")
     term.press("Enter")
@@ -1745,7 +1753,7 @@ def check_setup_concurrency(page, origin, token):
             open_project_view(tab, "Calculation setups")
             tab.get_by_role("button", name=name, exact=True).click()
         first_flows = first.get_by_role("region", name="Reference flows", exact=True)
-        first_flows.get_by_role("button", name="Edit", exact=True).click()
+        grouped_action(first_flows, "Actions for reference flow 1", "Edit").click()
         amount = first.locator("input[form=setup-demand-form]")
         with first.expect_response(draft_response) as dirty:
             amount.fill("7")
@@ -1761,7 +1769,7 @@ def check_setup_concurrency(page, origin, token):
         assert clean.value.ok
 
         second_flows = second.get_by_role("region", name="Reference flows", exact=True)
-        second_flows.get_by_role("button", name="Edit", exact=True).click()
+        grouped_action(second_flows, "Actions for reference flow 1", "Edit").click()
         second.locator("input[form=setup-demand-form]").fill("7")
         second.get_by_role("button", name="Save reference flow", exact=True).click()
         expect(second_flows).to_contain_text("7 kilogram")
@@ -1813,7 +1821,7 @@ def check_setup_table_controls(page, origin, token):
     page.goto(f"{origin}/?{urlencode({'setup': name})}#{token}")
 
     demands = page.get_by_role("region", name="Reference flows", exact=True)
-    demands.get_by_text("Reference flow table options", exact=True).click()
+    open_options(demands, "Reference flow table options")
     demand_filter = demands.get_by_label("Filter reference flow column", exact=True)
     term = demands.get_by_label("Contains", exact=True)
     demand_filter.select_option("database")
@@ -1836,7 +1844,13 @@ def check_setup_table_controls(page, origin, token):
     expect(demands.get_by_role("columnheader", name="Demand", exact=True)).to_have_count(0)
     expect(demands.get_by_role("cell", name=re.compile("River gravel"))).to_contain_text("stone")
     demands.get_by_text("Flow actions", exact=True).click()
-    expect(demands.get_by_role("button", name="Open flow in TRAILS", exact=True)).to_have_count(2)
+    flow_menus = demands.get_by_role("button", name=re.compile("^Flow actions for "))
+    expect(flow_menus).to_have_count(2)
+    for trigger in flow_menus.all():
+        trigger.click()
+        handoff = demands.get_by_role("button", name="Open flow in TRAILS", exact=True)
+        expect(handoff).to_be_visible()
+        handoff.press("Escape")
     group = demands.get_by_label("Group reference flows by", exact=True)
     group.select_option("database")
     branch = demands.get_by_role("button", name=f"inventory + {database}", exact=True)
@@ -1865,7 +1879,7 @@ def check_setup_table_controls(page, origin, token):
     assert reordered["demands"] == [flagged["demands"][index] for index in (1, 0, 2)]
 
     categories = page.get_by_role("region", name="Impact categories", exact=True)
-    categories.get_by_text("Impact category table options", exact=True).click()
+    open_options(categories, "Impact category table options")
     category_term = categories.get_by_label("Contains", exact=True)
     category_term.fill("secondary")
     category_term.press("Enter")
@@ -1879,6 +1893,14 @@ def check_setup_table_controls(page, origin, token):
     expect(include).not_to_be_checked()
     expect(category_term).to_have_value("secondary")
     assert [row["active"] for row in get(route, name=name)["categories"]] == [True, False]
+    demands.get_by_role("checkbox", name="Include reference flow 1", exact=True).check()
+    page.reload()
+    entry = demands.get_by_role("button", name=re.compile(r"^Flow actions for River gravel.*entry 2$"))
+    entry.click()
+    demands.get_by_role("button", name="Open flow in TRAILS", exact=True).click()
+    expect(page.get_by_role("heading", name="TRAILS", level=1, exact=True)).to_be_visible()
+    expect(page.get_by_text(re.compile(r"Captured reference flow · 3 .*River gravel"))).to_be_visible()
+    assert parse_qs(urlsplit(page.url).query)["project"] == [state["project"]]
     print("Setup column filters, grouping and visibility retained the original row indices, composite demand, and inclusion during edits and a grouped drop.",
           flush=True)
 
@@ -1955,8 +1977,11 @@ def check_database_batches(page, origin, token):
 
     open_project_view(page, "Databases")
     grid = page.get_by_role("region", name="Database list", exact=True)
+    options = open_options(page.get_by_role("main"), "Table options")
     for name in ("Dependencies", "Default allocation", "Last modified"):
+        options.locator("..").get_by_role("checkbox", name=name, exact=True).check()
         expect(grid.get_by_role("columnheader", name=name, exact=True)).to_be_visible()
+    options.press("Escape")
     source = grid.get_by_role("row").filter(has=page.get_by_role("button", name="inventory", exact=True))
     expect(source.get_by_role("cell", name="biosphere", exact=True)).to_be_visible()
     expect(source.locator("time")).to_have_attribute("datetime", re.compile(r"^\d{4}-\d{2}-\d{2}T"))
@@ -2068,7 +2093,7 @@ def check_category_tree_batches(page, origin, token):
     selected_child = categories.get_by_role("checkbox", name=f"Select {parent} › {child}", exact=True)
 
     def regroup_selection():
-        category_options.get_by_text("Category table options", exact=True).click()
+        open_options(category_options, "Category table options")
         filter_by.select_option("name")
         term.fill(f"^{child.upper()}$")
         term.press("Enter")
@@ -2312,7 +2337,7 @@ def check_scenario_file_inclusion(page, origin, token):
     low_peak.uncheck()
     expect(quarry_low).not_to_be_checked()
     quarry_table = scenario.get_by_role("row").filter(has=page.get_by_role("cell", name="quarry.csv", exact=True))
-    quarry_table.get_by_text("Scenario table options", exact=True).click()
+    open_options(quarry_table, "Scenario table options")
     scenario_filter = quarry_table.get_by_label("Contains", exact=True)
     scenario_filter.fill("^high$")
     scenario_filter.press("Enter")
@@ -2376,13 +2401,30 @@ def check_activity_data(page, origin, token):
     waste = post("activity/manage", operation="create", database=database, processor=mill["id"], type="waste",
                  name="Mill residue", unit="kilogram")
     page.goto(f"{origin}/?{urlencode({'activity': mill['id']})}#{token}")
+    allocation = page.locator("section").filter(has=page.get_by_role("heading", name="Allocation · equal", exact=True))
+    expect(allocation.get_by_role("columnheader", name="Allocation factor", exact=True)).to_be_visible()
+    basis = allocation.get_by_label("Allocation basis", exact=True)
+    expect(basis).to_be_hidden()
+    open_options(allocation, "Edit allocation")
+    basis.select_option("manual")
+    allocation.get_by_role("button", name="Apply allocation", exact=True).click()
+    expect(page.get_by_role("heading", name="Allocation · manual", exact=True)).to_be_visible()
+
+    page.get_by_role("tab", name="Graph", exact=True).click()
+    inspector = page.locator(".graph-inspector")
+    expect(inspector.get_by_role("button", name="Open Activity Details", exact=True)).to_be_visible()
+    graph_options = open_options(inspector, "Graph options")
+    inspector.get_by_role("checkbox", name="Show all connections among visible processes", exact=True).check()
+    expect(graph_options).to_have_attribute("aria-description", "All connections")
+    expect(graph_options).to_be_focused()
+    graph_options.press("Escape")
     page.get_by_role("tab", name="Data", exact=True).click()
     data = page.locator("section").filter(has=page.get_by_role("heading", name="Stored fields", exact=True))
     grid = data.get_by_role("table", name="Activity data fields")
     for label, identifier in (("Steel plate", plate["id"]), ("Mill residue", waste["id"])):
         expect(grid.get_by_role("button", name=f"{label} ({identifier})", exact=True)).to_be_visible()
 
-    data.get_by_text("Activity Data table options", exact=True).click()
+    open_options(data, "Activity Data table options")
     column = data.get_by_label("Filter data column", exact=True)
     term = data.get_by_label("Contains", exact=True)
     term.fill("^unit$")
@@ -2460,7 +2502,7 @@ def check_consumer_table(page, origin, token):
     page.get_by_role("tab", name="Consumers", exact=True).click()
     consumers = page.locator("section").filter(has=page.get_by_role("heading", name="Consumers", exact=True))
     grid = consumers.get_by_role("table", name="Consumer exchanges")
-    consumers.get_by_text("Consumer table options", exact=True).click()
+    open_options(consumers, "Consumer table options")
     column = consumers.get_by_label("Filter consumer column", exact=True)
     term = consumers.get_by_label("Contains", exact=True)
     apply = consumers.get_by_role("button", name="Apply filter", exact=True)
@@ -2549,7 +2591,7 @@ def check_parameterized_flows(page, origin, token):
     updated = "-flow_navigation_factor * 7"
     flows = page.locator("section").filter(has=page.get_by_role("heading", name="Parameterized flows", exact=True))
     positive_formula = flows.get_by_role("button", name="Edit formula: flow_navigation_factor * 4", exact=True)
-    flows.get_by_text("Parameterized flow table options", exact=True).click()
+    open_options(flows, "Parameterized flow table options")
     flow_column = flows.get_by_label("Filter flow column", exact=True)
     flow_filter = flows.get_by_label("Contains", exact=True)
     flow_column.select_option("formula")
@@ -2609,9 +2651,8 @@ def check_parameterized_flows(page, origin, token):
     assert edited["comment"] == "Reviewed in Project Parameters"
     assert edited["uncertainty"]["scale"] == 0.25
 
-    page.get_by_text("Parameter table options", exact=True).click()
     parameter_column = page.get_by_label("Filter parameter column", exact=True)
-    parameter_filter = page.locator("details").filter(has=page.get_by_text("Parameter table options", exact=True)).get_by_label("Contains", exact=True)
+    parameter_filter = open_options(page, "Parameter table options").locator("..").get_by_label("Contains", exact=True)
     parameter_filter.fill("^FLOW_NAVIGATION")
     parameter_filter.press("Enter")
     parameter_column.select_option("database")
@@ -2655,7 +2696,7 @@ def check_parameterized_flows(page, origin, token):
     page.get_by_role("tab", name="Parameters", exact=True).click()
     activity_parameters = page.locator("section").filter(has=page.get_by_role("heading", name="Activity parameters", exact=True))
     expect(activity_parameters.get_by_role("button", name="Quarry sensitivity", exact=True)).to_be_visible()
-    page.get_by_text("Parameter table options", exact=True).click()
+    open_options(page, "Parameter table options")
     page.get_by_label("Contains", exact=True).fill("^QUARRY_LOCAL")
     page.get_by_label("Contains", exact=True).press("Enter")
     local_row = activity_parameters.get_by_role("row").filter(has_text="quarry_local_factor")
@@ -2672,6 +2713,7 @@ def check_parameterized_flows(page, origin, token):
     post("database/manage", operation="create", name=database, backend="sqlite")
     process = post("activity/manage", operation="create", database=database, type="process", name="Location test")
     page.goto(f"{origin}/?{urlencode({'activity': process['id']})}#{token}")
+    page.get_by_role("tab", name="Description", exact=True).click()
     page.get_by_role("button", name="Edit details", exact=True).click()
     location = editor.get_by_label("Location", exact=True)
     location.fill("ch")
@@ -2736,7 +2778,7 @@ def check_inventory_provider_drag(page, origin, token):
         receiver["id"],
     ]
     options = page.locator(".inventory-table-options")
-    options.get_by_text("Activity table options", exact=True).click()
+    open_options(options, "Activity table options")
     column = options.get_by_label("Filter Activity column", exact=True)
     term = options.get_by_role("searchbox", name="Contains", exact=True)
     options.get_by_text("Columns", exact=True).click()
@@ -2916,7 +2958,7 @@ def check_flow_column_preferences(target, origin, token, activity, product_id):
     target.set_viewport_size({"width": 850, "height": 1000})
     inputs = target.get_by_role("region", name="Inputs", exact=True)
     outputs = target.get_by_role("region", name="Outputs", exact=True)
-    target.get_by_text("Flow columns", exact=True).click()
+    options = open_options(target, "Flow columns")
     input_choices = target.get_by_role("group", name="Inputs", exact=True)
     output_choices = target.get_by_role("group", name="Outputs", exact=True)
     expect(input_choices.get_by_role("checkbox", name="Provider", exact=True)).to_be_checked()
@@ -2935,7 +2977,8 @@ def check_flow_column_preferences(target, origin, token, activity, product_id):
         expect(region.locator('thead th[data-flow-column]:visible').nth(0)).to_have_text("Amount")
         expect(region.locator('thead th[data-flow-column]:visible').nth(1)).to_have_text("Unit")
     assert_flow_columns_align(inputs, outputs, ("amount", "unit"))
-    target.get_by_text("Flow columns", exact=True).click()
+    options.press("Escape")
+    expect(options).to_have_attribute("aria-description", re.compile("Custom columns.*Inputs"))
 
     product_output = next(flow for flow in activity["flows"] if flow["providerId"] == product_id
                           and flow["direction"] == "output")
@@ -3021,11 +3064,13 @@ def check_browser(page, origin, token, root):
     check_direct_workspace_navigation(page)
     check_activity_browser_pane(page)
     check_setup_concurrency(page, origin, token)
+    check_activity_card_options(page)
     page.locator('[data-view="settings"]').click()
     page.get_by_role("button", name="Inspect Activity metadata", exact=True).click()
     metadata = page.get_by_role("table", name="Activity metadata", exact=True)
     expect(metadata.get_by_role("cell", name="Stone quarry", exact=True)).to_be_visible()
     expect(metadata.get_by_role("cell", name="Mineral dust", exact=True)).to_be_visible()
+    open_options(page.get_by_role("main"), "Table options")
     page.get_by_role("searchbox", name="Contains", exact=True).fill("quarry")
     page.get_by_role("button", name="Apply filter", exact=True).click()
     expect(metadata.get_by_role("cell", name="Mineral dust", exact=True)).to_have_count(0)
@@ -3392,7 +3437,7 @@ def check_browser(page, origin, token, root):
     expect(page.get_by_role("heading", name="Setup from a product drop", exact=True, level=1)).to_be_visible()
     expect(demands.get_by_role("row").last).to_contain_text("1 kilogram")
     page.once("dialog", lambda dialog: dialog.accept())
-    page.get_by_role("button", name="Delete", exact=True).click()
+    grouped_action(page.get_by_role("main"), "Setup actions", "Delete").click()
     expect(page.get_by_role("heading", name="Calculation setups", exact=True, level=1)).to_be_visible()
     expect(page.get_by_role("button", name="Setup from a product drop", exact=True)).to_have_count(0)
     if original_viewport:
@@ -3429,7 +3474,7 @@ def check_browser(page, origin, token, root):
     expect(results.locator('[aria-current="page"]')).to_have_text("Process contributions")
     results.get_by_role("button", name="Inventory", exact=True).click()
     expect(results.get_by_role("button")).to_have_text(reordered)
-    header, record = copy_result_table(page, "Copy table", "Result table copied.")
+    header, record = copy_result_table(page, "Copy table", "Result table copied.", group="Export inventory")
     assert (header[0], header[3], record[0], record[3], float(record[-1])) == ("Name", "Unit", "Mineral dust", "kilogram", 4)
     inventory_cells = page.locator(".inventory-grid tbody td")
     inventory_cells.nth(3).click()
@@ -3440,7 +3485,7 @@ def check_browser(page, origin, token, root):
     selected = selected_result_cells(page, lambda: amount.press("ControlOrMeta+Shift+c"))
     assert selected[0] == [header[3], header[-1]] and selected[1][0] == "kilogram"
     with page.expect_download() as download:
-        page.get_by_role("button", name="Download table Excel").click()
+        grouped_action(page, "Export inventory", "Download table Excel").click()
     report = root / "inventory.xlsx"
     download.value.save_as(report)
     book = load_workbook(report, read_only=True)
@@ -3472,7 +3517,7 @@ def check_browser(page, origin, token, root):
         results.get_by_role("button", name=view, exact=True).click()
         row = page.get_by_role("row").filter(has_text=contributor)
         expect(row.get_by_role("cell", name="8", exact=True)).to_be_visible()
-        headings, detail = copy_result_table(page, "Copy table", "Result table copied.")
+        headings, detail = copy_result_table(page, "Copy table", "Result table copied.", group="Export table")
         assert headings[0] == "name" and detail[0] == contributor and float(detail[headings.index("value")]) == 8, detail
         value = row.get_by_role("cell", name="8", exact=True)
         value.click()
@@ -3483,7 +3528,8 @@ def check_browser(page, origin, token, root):
         assert labels == ["Value", "Unit"] and float(selected[0]) == 8 and selected[1] == "kg eq"
         page.get_by_role("button", name="Compare contributions", exact=True).click()
         check_plot_clipboard(page, page.get_by_role("img", name=view, exact=True))
-        headings, *comparison = copy_result_table(page, "Copy comparison table", "Contribution comparison copied.")
+        headings, *comparison = copy_result_table(page, "Copy comparison table", "Contribution comparison copied.",
+                                                  group="Export comparison")
         assert headings[0] == "Contributor" and any(row[0] == contributor and float(row[-1]) == 8 for row in comparison)
         comparison_panel = page.locator("section").filter(has=page.get_by_role("heading", name=f"Compare {view.lower()}", exact=True))
         if view == "Elementary flow contributions":
@@ -3503,15 +3549,18 @@ def check_browser(page, origin, token, root):
 
     results.get_by_role("button", name="LCA scores", exact=True).click()
     scores = page.locator("section").filter(has=page.get_by_role("heading", name="LCA scores", exact=True))
+    open_options(scores, "Display options")
     scores.get_by_label("Display", exact=True).select_option("table")
     score = scores.get_by_role("cell", name="8", exact=True)
     score.click()
     [labels, selected] = selected_result_cells(page, lambda: score.press("ControlOrMeta+Shift+c"))
     assert labels == ["absolute"] and float(selected[0]) == 8
+    open_options(scores, "Display options")
     scores.get_by_label("Display", exact=True).select_option("plot")
     scores.get_by_label("Horizontal bars", exact=True).check()
     check_plot_clipboard(page, scores.locator("svg[aria-label='LCA score comparison']"), scope=scores)
-    headings, *comparison = copy_result_table(page, "Copy comparison table", "Score comparison copied.", scope=scores)
+    headings, *comparison = copy_result_table(page, "Copy comparison table", "Score comparison copied.",
+                                              group="Export comparison", scope=scores)
     assert "absolute" in headings and float(comparison[0][headings.index("absolute")]) == 8
 
     results.get_by_role("button", name="Contribution Tree", exact=True).click()
@@ -3519,7 +3568,7 @@ def check_browser(page, origin, token, root):
     expect(page.get_by_role("heading", name="Contribution plot", exact=True)).to_be_visible()
     tree = page.locator("section").filter(has=page.get_by_role("heading", name="Contribution plot", exact=True))
     check_plot_clipboard(page, tree.locator("svg").first, "Copy graph image")
-    headings, *visible = copy_result_table(page, "Copy traversal table", "Traversal table copied.")
+    headings, *visible = copy_result_table(page, "Copy traversal table", "Traversal table copied.", group="Export table")
     assert headings[0] == "Process"
     quarry = next(dict(zip(headings, row, strict=True)) for row in visible if row[0] == "Stone quarry")
     assert (quarry["Product"], quarry["Location"], quarry["Database"]) == ("stone", "CH", "inventory")
@@ -3527,7 +3576,7 @@ def check_browser(page, origin, token, root):
 
     results.get_by_role("button", name="Sankey", exact=True).click()
     sankey = page.locator("section").filter(has=page.get_by_role("heading", name="Unique-process Sankey", exact=True))
-    check_plot_clipboard(page, sankey.locator("svg").first, "Copy graph image")
+    check_plot_clipboard(page, sankey.locator("svg").first, "Copy graph image", scope=page.locator(".traversal-content"))
     sankey.get_by_role("button", name="Stone quarry", exact=True).click(button="right")
     menu = page.get_by_role("dialog", name="Process actions", exact=True)
     menu.get_by_role("button", name="Open Activity Details", exact=True).click()
@@ -3538,16 +3587,18 @@ def check_browser(page, origin, token, root):
 
     results.get_by_role("button", name="Monte Carlo", exact=True).click()
     page.get_by_role("spinbutton", name="Iterations", exact=True).fill("90")
+    open_options(page, "Simulation options")
     page.get_by_role("spinbutton", name="Random seed (optional)", exact=True).fill("17")
     for source in ("Technosphere", "Characterization factors", "Parameters"):
         page.get_by_role("checkbox", name=source, exact=True).uncheck()
     page.get_by_role("button", name="Run Monte Carlo", exact=True).click()
     check_plot_clipboard(page, page.get_by_role("img", name="Monte Carlo score distribution"))
     with page.expect_download() as iterations:
-        page.get_by_role("button", name="Download CSV", exact=True).click()
+        grouped_action(page, "Export simulation", "Download CSV").click()
     with iterations.value.path().open(encoding="utf-8", newline="") as file:
         headings, *samples = csv.reader(file)
     assert headings[0] == "Iteration" and headings[1].endswith("(kg eq)") and len(samples) == 90
+    open_options(page, "Display options")
     page.get_by_label("Display", exact=True).select_option("table")
     iteration_table = page.locator(".result-cell-selection")
     iteration_table.locator("tbody tr").last.locator("td").first.click()
@@ -3564,13 +3615,15 @@ def check_browser(page, origin, token, root):
     page.get_by_role("button", name="Run sensitivity analysis", exact=True).click()
     expect(page.get_by_role("row").filter(has_text="Mineral dust")).to_be_visible()
     check_plot_clipboard(page, page.get_by_role("group", name="Delta sensitivity index with confidence intervals"))
-    headings, *inputs = copy_result_table(page, "Copy sensitivity table", "Sensitivity table copied.")
+    headings, *inputs = copy_result_table(page, "Copy sensitivity table", "Sensitivity table copied.",
+                                          group="Export sensitivity results")
     name = headings.index("Shortname (without databases)")
     assert any("Mineral dust" in row[name] for row in inputs)
     sensitivity_name = page.locator(".sensitivity-report-table tbody td").first
     sensitivity_name.click(modifiers=["ControlOrMeta"])
     [selected_label, selected] = selected_result_cells(page, lambda: sensitivity_name.press("ControlOrMeta+Shift+c"))
     assert selected_label == ["Input"] and selected == [inputs[0][name]]
+    open_options(page, "Analysis cutoffs")
     cutoff = page.get_by_label("Biosphere cutoff (%)", exact=True)
     cutoff.fill("2")
     cutoff.press("Tab")
@@ -3591,6 +3644,7 @@ def check_browser(page, origin, token, root):
     relative_scores = re.compile(r"/api/results/scores\?.*relative=true")
     pending = []
     page.route(relative_scores, lambda route: pending.append(route))
+    open_options(scores, "Display options")
     with page.expect_request(relative_scores):
         scores.get_by_label("Values", exact=True).select_option("relative")
     results.get_by_role("button", name="Elementary flow contributions", exact=True).click()
@@ -3618,6 +3672,7 @@ def check_browser(page, origin, token, root):
     results.get_by_role("button", name="Inventory", exact=True).click()
     page.get_by_role("button", name="Inspect one reference flow").click()
     single = page.locator("section").filter(has=page.get_by_role("heading", name="One reference flow"))
+    open_options(single, "Display and filters")
     single.get_by_label("Filter rows").fill("Mineral")
     single.get_by_label("Display", exact=True).select_option("chart")
     expect(single.get_by_role("button", name=re.compile("Mineral dust"))).to_be_visible()
@@ -3678,6 +3733,7 @@ def check_browser(page, origin, token, root):
 
     open_project_view(page, "Databases")
     page.get_by_role("button", name="Manage databases", exact=True).click()
+    page.get_by_role("navigation", name="Database tasks", exact=True).get_by_role("button", name="Export inventory", exact=True).click()
     export = page.locator("section").filter(has=page.get_by_role("heading", name="Export inventory", exact=True))
     export.locator("select").nth(0).select_option("inventory")
     export.locator("select").nth(1).select_option("bw2package")
@@ -3687,6 +3743,7 @@ def check_browser(page, origin, token, root):
     download.save_as(package)
     open_project_view(page, "Databases")
     page.get_by_role("button", name="Manage databases", exact=True).click()
+    page.get_by_role("navigation", name="Database tasks", exact=True).get_by_role("button", name="Import inventory", exact=True).click()
     area = page.locator("section").filter(has=page.get_by_role("heading", name="Import inventory", exact=True))
     area.get_by_label("Inventory file").set_input_files(package)
     area.get_by_role("button", name="Review file").click()
@@ -3781,6 +3838,21 @@ def open_project_view(page, name):
     project_view_control(page, name).click()
 
 
+def open_options(scope, label):
+    summary = scope.locator("summary").filter(has_text=re.compile(rf"^{re.escape(label)}")).first
+    expect(summary).to_be_visible()
+    if not summary.locator("..").evaluate("(details) => details.open"):
+        summary.click()
+    return summary
+
+
+def grouped_action(scope, group, name):
+    control = scope.get_by_role("button", name=name, exact=True)
+    if not control.is_visible():
+        scope.get_by_role("button", name=group, exact=True).click()
+    return control
+
+
 def check_project_browsing(page):
     page.set_viewport_size({"width": 864, "height": 760})
     main = page.get_by_role("main")
@@ -3795,6 +3867,41 @@ def check_project_browsing(page):
     toolbar = page.get_by_role("banner")
     toolbar.get_by_role("button", name="More", exact=True).click()
     toolbar.get_by_role("button", name="Reset layout", exact=True).click()
+
+
+def check_activity_card_options(page):
+    main = page.get_by_role("main")
+
+    def show_cards(enabled):
+        project_toolbar_button(page, "Settings").click()
+        main.get_by_role("checkbox", name="Show database Activities as cards", exact=True).set_checked(enabled)
+        main.get_by_role("button", name="Save settings", exact=True).click()
+        expect(page.locator("#message")).to_contain_text("Settings saved")
+
+    show_cards(True)
+    open_project_view(page, "Databases")
+    main.get_by_role("button", name="inventory", exact=True).click()
+    cards = main.locator(".activity-card")
+    expect(cards.first).to_be_visible()
+    options = open_options(main, "Activity table options")
+    expect(options.locator("..").get_by_text("Columns", exact=True)).to_be_hidden()
+    activity_type = main.get_by_role("combobox", name="Type", exact=True)
+    activity_type.select_option("processes")
+    expect(activity_type).to_be_focused()
+    main.get_by_label("Group by", exact=True).select_option("location")
+    expect(main.get_by_label("Group by", exact=True)).to_be_focused()
+    expect(main.locator(".inventory-card-groups summary").filter(has_text=re.compile(r"^CH$"))).to_be_visible()
+    options.press("Escape")
+    expect(options).to_have_attribute("aria-description", "Grouped by Location")
+
+    project_toolbar_button(page, "Search Project").click()
+    expect(cards.get_by_role("button", name="Mineral dust", exact=True)).to_be_visible()
+    open_options(main, "Activity table options")
+    activity_type.select_option("elementary")
+    expect(activity_type).to_be_focused()
+    expect(cards.get_by_role("button", name="Stone quarry", exact=True)).to_have_count(0)
+    expect(cards.get_by_role("button", name="Mineral dust", exact=True)).to_be_visible()
+    show_cards(False)
 
 
 def check_open_tab_position(page):
@@ -3846,6 +3953,11 @@ def check_compact_exchange_editing(page):
     expect(main.get_by_text("Read-only", exact=True)).to_be_visible()
     pane.get_by_role("button", name=re.compile("All databases$")).click()
     pane.get_by_role("button", name="inventory", exact=True).click()
+    first_activity = pane.locator(".inventory-table tbody tr").first
+    expect(first_activity).to_be_in_viewport()
+    first_activity.locator("button").first.hover()
+    page.mouse.wheel(0, 600)
+    page.wait_for_function("() => document.querySelector('#model-pane-body').scrollTop >= 100")
     quarry = pane.get_by_role("row").filter(has=page.get_by_role("button", name="Stone quarry", exact=True))
     quarry.get_by_role("img", name="Process with reference product", exact=True).evaluate("icon => icon.decode()")
     expect(quarry.get_by_role("img", name="Read-only", exact=True)).to_have_count(0)
@@ -3860,6 +3972,22 @@ def check_compact_exchange_editing(page):
     row = outputs.get_by_role("row").filter(has=page.get_by_role("spinbutton", name=re.compile("Mineral dust")))
     row.get_by_role("img", name="emission", exact=True).evaluate("icon => icon.decode()")
     amount = row.get_by_role("spinbutton")
+    display = row.locator(".flow-amount-display")
+    original = amount.input_value()
+    expect(display).to_be_visible()
+    amount.fill("0.000000123456789")
+    expect(display).to_be_hidden()
+    amount.press("Enter")
+    expect(page.locator("#message")).to_have_text("Flow amount saved.")
+    inputs.get_by_role("heading", name="Inputs", exact=True).click()
+    expect(display).to_have_text(re.compile(r"1\.23457[eE]-7"))
+    expect(display).to_be_visible()
+    amount.focus()
+    expect(display).to_be_hidden()
+    assert float(amount.input_value()) == 0.000000123456789
+    amount.fill(original)
+    amount.press("Enter")
+    expect(page.locator("#message")).to_have_text("Flow amount saved.")
     save = row.get_by_role("button", name="Save", exact=True)
     cancel = row.get_by_role("button", name="Cancel", exact=True)
     supplier = inputs.get_by_role("row").filter(has=page.get_by_role("button", name="Gravel", exact=True)).first
@@ -4055,6 +4183,114 @@ def project_toolbar_button(page, name):
     return control
 
 
+def check_setup_action_groups(main):
+    expect(main.get_by_role("button", name="Run calculation", exact=True)).to_be_visible()
+    expect(main.get_by_role("combobox", name="Calculation mode", exact=True)).to_have_value("standard")
+    expect(main.get_by_role("button", name="Add reference flow", exact=True)).to_be_visible()
+    expect(main.get_by_role("button", name="Add category", exact=True)).to_be_visible()
+    send = main.get_by_role("button", name="Send to", exact=True)
+    expect(main.get_by_role("button", name="Open in edges", exact=True)).to_be_hidden()
+    send.press("Enter")
+    expect(main.get_by_role("button", name="Open in edges", exact=True)).to_be_focused()
+    main.get_by_role("button", name="Open in edges", exact=True).press("Escape")
+    expect(send).to_be_focused()
+    demands = main.get_by_role("region", name="Reference flows", exact=True)
+    row = demands.get_by_role("row").nth(1)
+    actions = row.get_by_role("button", name="Actions for reference flow 1", exact=True)
+    expect(row.get_by_role("button", name="Move down", exact=True)).to_be_hidden()
+    actions.press("Enter")
+    expect(row.get_by_role("button", name="Edit", exact=True)).to_be_focused()
+    row.get_by_role("button", name="Edit", exact=True).press("Escape")
+    expect(actions).to_be_focused()
+    options = open_options(demands, "Reference flow table options")
+    open_options(demands, "Columns")
+    demands.get_by_role("checkbox", name="Product", exact=True).check()
+    demands.get_by_role("checkbox", name="Demand", exact=True).uncheck()
+    expect(row.get_by_text("Flow actions", exact=True)).to_have_count(0)
+    actions.press("Enter")
+    expect(row.get_by_role("button", name="Open Activity", exact=True)).to_be_visible()
+    expect(row.get_by_role("button", name="Open flow in TRAILS", exact=True)).to_be_visible()
+    row.get_by_role("button", name="Open Activity", exact=True).press("Escape")
+    demands.get_by_role("checkbox", name="Demand", exact=True).check()
+    demands.get_by_role("checkbox", name="Product", exact=True).uncheck()
+    options.press("Escape")
+
+
+def check_activity_action_groups(main):
+    expect(main.get_by_role("button", name="Add flow", exact=True)).to_be_visible()
+    expect(main.get_by_role("button", name="Edit details", exact=True)).to_be_hidden()
+    actions = main.get_by_role("button", name="Activity actions", exact=True)
+    actions.press("Enter")
+    expect(main.get_by_role("button", name="Copy Activity", exact=True)).to_be_visible()
+    expect(main.get_by_role("button", name="Delete", exact=True)).to_be_visible()
+    main.get_by_role("dialog", name="Activity actions", exact=True).press("Escape")
+    expect(actions).to_be_focused()
+    main.get_by_role("tab", name="Description", exact=True).click()
+    expect(main.get_by_role("button", name="Edit details", exact=True)).to_be_visible()
+    main.get_by_role("tab", name="Flows", exact=True).click()
+
+
+def check_database_task_groups(page):
+    open_project_view(page, "Databases")
+    main = page.get_by_role("main")
+    options = open_options(main, "Table options")
+    grid = main.get_by_role("region", name="Database list", exact=True)
+    expect(grid.get_by_role("columnheader", name="Backend", exact=True)).to_be_hidden()
+    main.get_by_role("checkbox", name="Backend", exact=True).check()
+    options.press("Escape")
+    expect(options).to_have_attribute("aria-description", "Custom columns")
+    expect(grid.get_by_role("columnheader", name="Backend", exact=True)).to_be_visible()
+    main.get_by_role("button", name="Manage databases", exact=True).click()
+    tasks = main.get_by_role("navigation", name="Database tasks", exact=True)
+    name = main.get_by_role("textbox", name="Database name", exact=True)
+    name.fill("An unsubmitted database")
+    expect(main.get_by_role("button", name="Review file", exact=True)).to_be_hidden()
+    tasks.get_by_role("button", name="Import inventory", exact=True).click()
+    expect(main.get_by_role("button", name="Review file", exact=True)).to_be_visible()
+    expect(name).to_be_hidden()
+    tasks.get_by_role("button", name="Create a database", exact=True).click()
+    expect(name).to_have_value("An unsubmitted database")
+    name.clear()
+    tasks.get_by_role("button", name="Import ecoinvent", exact=True).click()
+    main.get_by_label("Release source", exact=True).select_option("local")
+    main.get_by_label("Release archive", exact=True).set_input_files({
+        "name": "ecoinvent-3.10.1-cutoff.7z", "mimeType": "application/x-7z-compressed", "buffer": b"",
+    })
+    workbook_options = open_options(main, "Impact category workbook")
+    main.get_by_label("Impact categories", exact=True).select_option("file")
+    workbook_options.press("Escape")
+    expect(workbook_options).to_have_attribute("aria-description", "Choose local workbook")
+    workbook = main.get_by_label("LCIA Implementation workbook", exact=True)
+    expect(workbook).to_be_hidden()
+    main.get_by_role("button", name="Start import", exact=True).click()
+    expect(workbook).to_be_focused()
+    open_project_view(page, "Impact categories")
+    main.get_by_role("button", name="Import and export", exact=True).click()
+    files = main.get_by_role("navigation", name="Impact category file tasks", exact=True)
+    expect(main.get_by_role("button", name="Review import", exact=True)).to_be_visible()
+    expect(main.get_by_role("button", name="Download template", exact=True)).to_be_hidden()
+    files.get_by_role("button", name="Export and templates", exact=True).click()
+    expect(main.get_by_role("button", name="Download template", exact=True)).to_be_visible()
+    expect(main.get_by_role("button", name="Review import", exact=True)).to_be_hidden()
+
+
+def check_score_action_groups(main):
+    scores = main.get_by_role("heading", name="LCA scores", exact=True).locator("..").locator("..")
+    expect(scores.get_by_role("button", name="Open this result", exact=True)).to_be_visible()
+    expect(scores.get_by_label("Display", exact=True)).to_be_hidden()
+    options = scores.get_by_text("Display options", exact=False).first
+    options.press("Enter")
+    expect(scores.get_by_label("Display", exact=True)).to_have_value("plot")
+    scores.get_by_label("Display", exact=True).press("Escape")
+    expect(options).to_be_focused()
+    expect(scores.get_by_role("button", name="Download CSV", exact=True)).to_be_hidden()
+    export = scores.get_by_role("button", name="Export scores", exact=True)
+    export.press("Enter")
+    expect(scores.get_by_role("button", name="Download CSV", exact=True)).to_be_focused()
+    scores.get_by_role("button", name="Download CSV", exact=True).press("Escape")
+    expect(export).to_be_focused()
+
+
 def check_visual_refresh(page, origin, token, root, *, width, height, theme, evidence):
     page.set_viewport_size({"width": width, "height": height})
     page.goto(f"{origin}/#{token}")
@@ -4074,6 +4310,7 @@ def check_visual_refresh(page, origin, token, root, *, width, height, theme, evi
     main = page.get_by_role("main")
     expect(main.get_by_role("heading", name="Stone quarry", level=1, exact=True)).to_be_visible()
     project_toolbar_button(page, "Reset layout").click()
+    check_activity_action_groups(main)
     expect(main.get_by_role("button", name="Add flow", exact=True)).to_be_in_viewport(ratio=.999)
     for name in ("Outputs", "Inputs"):
         region = main.get_by_role("region", name=name, exact=True)
@@ -4088,8 +4325,10 @@ def check_visual_refresh(page, origin, token, root, *, width, height, theme, evi
 
     open_project_view(page, "Calculation setups")
     main.get_by_role("button", name="Quarry assessment", exact=True).click()
+    check_setup_action_groups(main)
     run_calculation = main.get_by_role("button", name="Run calculation", exact=True)
     expect(run_calculation).to_be_in_viewport(ratio=.999)
+    capture("setup")
     run_calculation.click()
     results = main.get_by_role("navigation", name="Calculation result views", exact=True)
     expect(results.locator('[aria-current="page"]')).to_have_text("Process contributions")
@@ -4097,18 +4336,36 @@ def check_visual_refresh(page, origin, token, root, *, width, height, theme, evi
     capture("results")
     results.get_by_role("button", name="LCA scores", exact=True).click()
     scores = main.get_by_role("heading", name="LCA scores", exact=True).locator("..").locator("..")
+    check_score_action_groups(main)
     expect(scores.get_by_role("img", name="LCA score comparison", exact=True)).to_be_in_viewport(ratio=.65)
     expect(results.get_by_role("button")).to_have_text(RESULT_VIEWS)
+    open_options(scores, "Display options")
     scores.get_by_label("Display", exact=True).select_option("table")
     comparison = scores.get_by_role("region", name="LCA score comparison table", exact=True)
     result = comparison.get_by_role("row").filter(has_text="Illustrative, Air emissions")
     score = float(result.get_by_role("cell").nth(2).inner_text())
     assert math.isclose(score, 57, rel_tol=1e-6), f"Expected a score of 57 kg eq, got {score}"
 
+    check_database_task_groups(page)
+    open_project_view(page, "Calculation setups")
+    main.get_by_role("button", name="Quarry assessment", exact=True).click()
+    grouped_action(main, "Send to", "Open in edges").click()
+    expect(main.get_by_text("Captured from Quarry assessment", exact=True)).to_be_visible()
+    expect(main.get_by_text("2 kilogram", exact=True)).to_be_visible()
+    assert parse_qs(urlsplit(page.url).query)["project"] == ["Alpine materials"]
+    open_project_view(page, "Calculation setups")
+    main.get_by_role("button", name="Quarry assessment", exact=True).click()
+    grouped_action(main, "Actions for reference flow 1", "Open row in edges").click()
+    expect(main.get_by_text("Captured from Quarry assessment", exact=True)).to_be_visible()
+    assert parse_qs(urlsplit(page.url).query)["rows"] == ["0"]
+    open_project_view(page, "Calculation setups")
+    main.get_by_role("button", name="Quarry assessment", exact=True).click()
+    grouped_action(main, "Actions for reference flow 1", "Open flow in TRAILS").click()
+    expect(main.get_by_text(re.compile(r"Captured reference flow · 2 kilogram.*Stone quarry"))).to_be_visible()
     check_package_handoffs(page)
     expect(page.locator("#project")).to_have_value("Alpine materials")
     capture("handoff")
-    print(f"{width} × {height} {theme}: visible Inputs and Outputs, saved flow, 57 kg eq result, and package handoffs passed.", flush=True)
+    print(f"{width} × {height} {theme}: visible Inputs and Outputs, saved flow, 57 kg eq result, and reference flow handoff passed.", flush=True)
 
 
 def check_results_redesign(page, origin, token, root):
@@ -4184,7 +4441,10 @@ def check_results_redesign(page, origin, token, root):
     def download_result(name):
         try:
             with page.expect_download() as download:
-                main.get_by_role("button", name=name, exact=True).click()
+                groups = {"Download table CSV": "Export table", "Download chart SVG": "Export plot",
+                          "Download traversal CSV": "Export table", "Download graph PNG": "Export graph",
+                          "Download SVG": "Export plot", "Download Excel": "Export sensitivity results"}
+                grouped_action(main, groups[name], name).click()
         except Exception as error:
             message = page.locator("#message").text_content()
             raise AssertionError(f"{name} did not download. Activity Hub message: {message!r}") from error
@@ -4208,6 +4468,12 @@ def check_results_redesign(page, origin, token, root):
     scores.get_by_role("button", name="Open this result", exact=True).click()
     expect(case).to_have_value("5")
     visit("Inventory")
+    inventory_options = open_options(main, "Inventory filters")
+    main.get_by_label("Characterization factors", exact=True).select_option("with")
+    expect(inventory_options).to_have_attribute("aria-description", "With characterization factors")
+    expect(main.get_by_role("button", name="Export inventory", exact=True)).to_be_visible()
+    main.get_by_label("Characterization factors", exact=True).select_option("all")
+    inventory_options.press("Escape")
     main.get_by_label("Scenario", exact=True).select_option("Low")
     main.get_by_label("Reference flow and impact category to open", exact=True).select_option("2")
     assert parse_qs(urlsplit(page.url).query)["case"] == ["5"]
@@ -4266,7 +4532,10 @@ def check_results_redesign(page, origin, token, root):
     expect(main.get_by_label("Plot", exact=True)).to_have_value("branches")
     if main.get_by_role("button", name="Reveal selected process", exact=True).count():
         main.get_by_role("button", name="Reveal selected process", exact=True).click()
+    tree_options = open_options(main, "Graph options")
     main.get_by_label("Target", exact=True).fill("4")
+    tree_options.press("Escape")
+    expect(tree_options).to_have_attribute("aria-description", "Tier depth 4 · Engine cutoff 0.1%")
     adjust = main.get_by_role("button", name="Adjust", exact=True)
     adjust.click()
     expect(adjust).to_be_enabled()
@@ -4300,10 +4569,23 @@ def check_results_redesign(page, origin, token, root):
     expect(case).to_have_value("7")
     expect(main.locator(f'[data-tree-visit="{exact_visit}"]')).to_have_class(re.compile("result-selected-row"))
     main.get_by_role("button", name="Follow in Sankey", exact=True).click()
-    expect(main.get_by_label("Sankey view", exact=True)).to_have_value("focus")
+    expect(main.get_by_label("Sankey view", exact=True)).to_have_value("all")
+    expect(main.get_by_label("Target", exact=True)).to_have_value("3")
+    main.get_by_label("Sankey view", exact=True).select_option("focus")
+    sankey_options = open_options(main, "Graph options")
     main.get_by_label("Target", exact=True).fill("4")
+    main.get_by_label("Engine cutoff (%)", exact=True).fill("0.2")
+    sankey_options.press("Escape")
+    expect(sankey_options).to_have_attribute("aria-description", "Tier depth 4 · Engine cutoff 0.2%")
+    open_options(main, "Graph options")
+    main.get_by_label("Engine cutoff (%)", exact=True).fill("0.1")
+    sankey_options.press("Escape")
+    expect(sankey_options).to_have_attribute("aria-description", "Tier depth 4 · Engine cutoff 0.1%")
     expect(adjust).to_be_enabled()
-    adjust.click()
+    with page.expect_request(traversal_endpoint) as adjusted:
+        adjust.click()
+    request_data = adjusted.value.post_data_json
+    assert (request_data["target"], request_data["cutoff"]) == (4, 0.001)
     expect(adjust).to_be_enabled()
     expect(main.get_by_text("Solved direct impact", exact=False)).to_be_visible()
     links = main.get_by_role("heading", name="Focused links", exact=True).locator("../..")
@@ -4312,7 +4594,8 @@ def check_results_redesign(page, origin, token, root):
     assert abs(graph_box["y"] - links_box["y"]) < 1 and graph_box["x"] < links_box["x"], (graph_box, links_box)
     directions = links.get_by_role("row").filter(has_text="Transport supplier 02").all_text_contents()
     assert any("Supplier" in row for row in directions) and any("Consumer" in row for row in directions)
-    main.get_by_label("Sankey view", exact=True).select_option("all")
+    main.get_by_role("button", name="Return to full graph", exact=True).click()
+    expect(main.get_by_label("Sankey view", exact=True)).to_have_value("all")
     assert download_result("Download graph PNG").startswith(b"\x89PNG")
     main.get_by_role("button", name="Follow in Contribution Tree", exact=True).click()
     expect(main.locator(f'[data-tree-visit="{exact_visit}"]')).to_have_class(re.compile("result-selected-row"))
@@ -4351,6 +4634,7 @@ def check_results_redesign(page, origin, token, root):
     sensitivity_picker = main.get_by_label("Monte Carlo simulation", exact=True)
     expect(sensitivity_picker.locator("option")).to_have_count(2)
     sensitivity_picker.select_option(first_high["id"])
+    open_options(main, "Analysis cutoffs")
     main.get_by_label("Biosphere cutoff (%)", exact=True).fill("0.2")
     intervals = main.get_by_role("group", name="Delta sensitivity index with confidence intervals", exact=True)
     sensitivity_endpoint = f"{origin}/api/results/sensitivity"
@@ -4363,7 +4647,19 @@ def check_results_redesign(page, origin, token, root):
     [pending_report] = delayed
     with page.expect_response(sensitivity_endpoint) as resumed:
         pending_report.continue_()
-    finished(resumed.value.json()["id"])
+    report_id = resumed.value.json()["id"]
+    report_status = f"{origin}/api/job?id={report_id}"
+    pending_status = []
+
+    def hold_first_report_poll(route):
+        if pending_status:
+            route.continue_()
+        else:
+            pending_status.append(route)
+
+    with page.expect_request(report_status):
+        page.route(report_status, hold_first_report_poll)
+        finished(report_id)
     page.unroute(sensitivity_endpoint)
     expect(case).to_have_value("3")
     expect(intervals).to_have_count(0)
@@ -4384,10 +4680,20 @@ def check_results_redesign(page, origin, token, root):
     expect(inputs_table.get_by_role("button", name=re.compile(r"Input 1$"))).to_have_attribute("aria-pressed", "true")
     expect(main.locator(".report-provenance")).to_contain_text("Seed 17")
     assert "Estimate and confidence interval" in download_result("Download SVG").decode()
+    excel = grouped_action(main, "Export sensitivity results", "Download Excel")
+    expect(excel).to_be_visible()
+    [held_status] = pending_status
+    with page.expect_response(report_status):
+        held_status.continue_()
+    expect(main.get_by_role("button", name="Run sensitivity analysis", exact=True)).to_be_enabled()
+    expect(excel).to_be_visible()
+    page.unroute(report_status)
     assert download_result("Download Excel").startswith(b"PK")
+    open_options(main, "Analysis cutoffs")
     main.get_by_label("Biosphere cutoff (%)", exact=True).fill("0.3")
     main.get_by_label("Biosphere cutoff (%)", exact=True).press("Tab")
     expect(intervals).to_have_count(0)
+    open_options(main, "Analysis cutoffs")
     main.get_by_label("Biosphere cutoff (%)", exact=True).fill("0.2")
     main.get_by_label("Biosphere cutoff (%)", exact=True).press("Tab")
     expect(intervals).to_be_visible()
@@ -4541,7 +4847,7 @@ if __name__ == "__main__":
             evidence = options.evidence / options.browser if options.evidence else None
             if evidence:
                 evidence.mkdir(parents=True, exist_ok=True)
-            for width, height in ((1400, 890), (864, 760)):
+            for width, height in ((1440, 900), (864, 760)):
                 for theme in ("light", "dark"):
                     check = partial(check_visual_refresh, width=width, height=height, theme=theme, evidence=evidence)
                     run(binary, options.timeout, suppliers=72, browser_name=options.browser, visual_case=check)

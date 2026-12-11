@@ -22,7 +22,7 @@ When **Fuzzy search** is enabled, the database search also suggests words from t
 ### Products View
 The Products view shows the Activities in the selected database. The table displays elementary-flow categories and product properties when the matching rows contain them. A product property column shows the amount and unit. Select its heading to sort by amount. Activity cards show elementary-flow categories.
 
-Open **Activity table options** to filter by one or more columns or choose which columns to show. Use **Group by** to group the full matching inventory by a heading such as unit, category, or product property. Filters and grouping apply across pages. Activities you select stay selected when column filters or a collapsed group hide them.
+Open **Activity table options** in the table or card view to choose a node type, filter by one or more fields, or group the matching Activities by a field such as unit, category, or product property. In the table view, use **Columns** to choose which fields to display. Filters and grouping apply across pages. Activities you select stay selected when filters or a collapsed group hide them.
 
 To filter by a property amount, use an expression such as `=property_mass >= 5`. For a property name with spaces, use backticks around the full field name, as in ``=`property_Economic value` >= 5``.
 

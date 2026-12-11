@@ -30,7 +30,7 @@ Select a column heading such as **Amount** or **Flow unit** to sort all factors,
 
 Open **Factor table options** to apply column filters, group the matches under expandable headings, or show and hide columns. Filters apply to the full category, including factors on other pages. Your filters, grouping, and column choices stay applied when you save a factor.
 
-Choose **Edit Impact Category** to change its metadata or characterization factors. Select a factor’s amount to edit it. Select **Done editing** to return to view mode.
+Choose **Edit Impact Category** to change its metadata or characterization factors. Open **Category actions** for metadata, rename, duplicate, or delete. Select a factor’s amount to edit it. Select **Done editing** to return to view mode.
 
 ### Add or remove several characterization factors
 While editing an impact category, expand **Find elementary flows to drag**. Search for flows, select the ones you want, and drag one of the selected flows onto the **Characterization factors** table. Each new site-generic factor starts at zero. Existing site-generic and regional factors keep their values. Use **Edit factor** to enter a value.

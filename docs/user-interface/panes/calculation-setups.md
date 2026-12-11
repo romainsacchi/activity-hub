@@ -18,7 +18,7 @@ Choose **New setup**, enter a name, and select **Save setup**.
 Check the rows to remove, choose **Delete selected setups**, and confirm the listed names. If a selected setup changes before confirmation, review the deletion again. Deletion is permanent.
 
 ### Rename Calculation Setup
-Open a setup, choose **Rename**, and save the new name. Use **Duplicate** to save a copy under a new name.
+Open a setup and use **Setup actions** to rename, duplicate, or delete it. Use the **Actions** button in a reference-flow or impact-category row to edit, reorder, or remove that row. If you hide the **Demand** column, use **Open Activity** in a single-flow row’s **Actions** menu to open its Activity.
 
 ### Calculate Setup
 Choose **Run** beside a saved setup to run its Standard calculation. For a Scenario calculation, open the setup and use the **Calculation mode** selector.

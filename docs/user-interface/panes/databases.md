@@ -5,7 +5,7 @@ parent: Panes
 
 # Databases
 
-The Databases view lists each database's backend, access, record count, dependencies, default allocation, and last modified date. **Dependencies** lists the provider databases that Brightway has recorded. **Default allocation** shows the database setting used by multifunctional processes without their own allocation setting.
+The Databases view shows each database’s name, access, and record count. Open **Table options** to show its backend, dependencies, default allocation, or last modified date. **Dependencies** lists the provider databases that Brightway has recorded. **Default allocation** shows the database setting used by multifunctional processes without their own allocation setting.
 
 ## Actions
 ### Open Database
@@ -25,7 +25,7 @@ If another tab has updated the review, choose **Open inventory review** in **Job
 
 In **Manage databases**, select **Import ecoinvent**. Choose a remote release and system model or select a local `.7z` archive. Choose an existing biosphere database or give the bundled biosphere a new name.
 
-Under **Impact categories**, you can include an LCIA Implementation workbook. For a remote release, choose **Download release workbook** to get the matching workbook from ecoinvent. Choose **Choose local workbook** to use an Excel workbook from your computer.
+Expand **Impact category workbook** to include an LCIA Implementation workbook. For a remote release, choose **Download release workbook** to get the matching workbook from ecoinvent. Choose **Choose local workbook** to use an Excel workbook from your computer.
 
 Select **Start import** and follow preparation and publication in **Jobs**. You can cancel while Activity Hub prepares the release and work in another Project during the final write. When the job completes, return to the originating Project and select **Open database** to inspect the release. If you included a workbook, select **Review impact categories** to check the factors against the selected biosphere before importing them.
 

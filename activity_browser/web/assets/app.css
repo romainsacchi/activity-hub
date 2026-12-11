@@ -98,6 +98,7 @@ h2 { font-size: 1.16rem; letter-spacing: -.015em; }
 .pane-body :is(.filter-bar, .row-actions) { flex-wrap: wrap; }
 .pane-body :is(.filter-bar input, .filter-bar select) { max-width: 100%; }
 .pane-body .panel { min-width: 0; }
+.model-pane .pane-body { grid-auto-rows: max-content; }
 .model-pane .database-table { padding-block-end: 8px; }
 .outputs-pane .table-scroll table { min-width: 24rem; }
 .pane-resize { position: absolute; inset: 0 -4px 0 auto; z-index: 2; width: 8px; cursor: col-resize; touch-action: none; }
@@ -250,7 +251,7 @@ h2 { font-size: 1.16rem; letter-spacing: -.015em; }
 .data-table tbody tr:hover, .data-table tr:focus-within { background: var(--active); }
 .data-table .numeric { text-align: right; font-variant-numeric: tabular-nums; }
 .data-table .nowrap { white-space: nowrap; }
-.database-table .data-table { min-width: 47rem; }
+.database-table .data-table { min-width: 100%; }
 .database-table :is(td:nth-child(2), td:nth-child(6)) { min-width: 10rem; max-width: 20rem; overflow-wrap: break-word; }
 .database-table :is(td:nth-child(3), td:nth-child(4), time) { white-space: nowrap; }
 .database-table:focus-visible { outline-offset: -2px; }
@@ -444,6 +445,15 @@ h2 { font-size: 1.16rem; letter-spacing: -.015em; }
 .category-choice .text-button { text-align: start; overflow-wrap: anywhere; }
 .category-metadata { font-variant-numeric: tabular-nums; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.action-group { display: inline-flex; align-items: center; }
+.task-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.task-choices button[aria-pressed="true"] { border-color: var(--accent); background: var(--active); color: var(--accent); font-weight: 650; }
+.option-disclosure { min-width: 0; }
+.option-disclosure > summary { width: fit-content; padding: 4px 7px; color: var(--accent); cursor: pointer; font-weight: 620; }
+.option-disclosure[open] > summary { margin-block-end: 4px; }
+.control-state { padding-inline-start: 6px; color: var(--muted); font-weight: 400; }
+.result-option-fields { display: flex; flex-wrap: wrap; gap: 7px 12px; align-items: end; }
+.action-group > .quiet-button[aria-haspopup="dialog"] { align-self: center; }
 .inventory-selection { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 17px; }
 .inventory-selection .checkbox-label { display: flex; align-items: center; gap: 5px; }
 .inventory-table .data-table :is(th, td) { padding-inline: 12px; }
@@ -964,7 +974,11 @@ tr[data-flow-draft] .flow-row-actions { display: none; }
 .flow-table th:last-child { width: var(--flow-actions-width); }
 .flow-table th[data-flow-column] > button { white-space: normal; overflow-wrap: anywhere; }
 .flow-table :is(th, td)[data-flow-column="amount"] { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.flow-table .flow-editor { justify-content: flex-end; }
+.flow-table .flow-editor { position: relative; justify-content: flex-end; }
+.flow-amount-display { position: absolute; inset-inline-end: 6px; pointer-events: none; font-size: .85em; }
+.flow-editor:is(:focus-within, [data-amount-draft]) .flow-amount-display { display: none; }
+.flow-editor:not(:focus-within, [data-amount-draft]) input { color: transparent; }
+.flow-editor:not(:focus-within, [data-amount-draft]) input::-webkit-inner-spin-button { opacity: 0; }
 .activity-data-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-editor input { padding-block: 2px; }
 .frame-close { width: 26px; height: 26px; padding: 0; font-size: 1.2rem; line-height: 1; }
