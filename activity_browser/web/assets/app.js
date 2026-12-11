@@ -1,5 +1,6 @@
 import { openClic as showClic } from './workspace-clic.js';
 import { edgesExplorer } from './workspace-edges.js';
+import { pathwaysSetup, pathwaysResults } from './workspace-pathways.js';
 
 const root = document.documentElement;
 const view = document.querySelector('#view');
@@ -2880,6 +2881,23 @@ function packageSummary(summary) {
     summary.pathways.join(', '), summary.years.join(', ')]]);
 }
 
+function pathwaysOutput(result, id, initial, originProject = project.project) {
+  const failure = node('p', 'muted');
+  failure.setAttribute('role', 'status');
+  let pending = Promise.resolve();
+  const saveChart = id ? state => {
+    pending = pending.catch(() => {}).then(() => {
+      const context = projectContext();
+      if (context.project === originProject) return request('workspace/pathways/chart', { ...context, id, state });
+    });
+    pending.then(() => { failure.textContent = ''; }, error => { failure.textContent = error.message; });
+  } : undefined;
+  const content = pathwaysResults(result, { node, button, field: settingsField, panel, table, download: outputDownload,
+    resultTable: workspaceTables, initial, saveChart });
+  content.append(failure);
+  return content;
+}
+
 async function openPackage(kind, initial = {}) {
   const tool = kind.toLowerCase();
   const output = initial.output;
@@ -2934,17 +2952,68 @@ async function openPackage(kind, initial = {}) {
   const { run, stop, status } = workspaceRunner(form, 'Inspect package');
   const result = node('div', 'results-stack');
   const assessment = node('div', 'results-stack');
+  const pathways = tool === 'pathways';
+  const setupArea = node('section', 'results-stack');
+  const resultsArea = node('section', 'results-stack');
+  const packageInput = node('details', 'pathways-disclosure pathways-package-input');
+  const completedResults = node('div', 'results-stack');
+  const attempts = node('div', 'results-stack');
+  const workspaceTabs = node('div', 'task-choices pathways-workspace-tabs');
+  workspaceTabs.setAttribute('role', 'group');
+  workspaceTabs.setAttribute('aria-label', 'Pathways views');
+  const showPathways = active => {
+    setupTab.setAttribute('aria-pressed', active === 'setup');
+    resultsTab.setAttribute('aria-pressed', active === 'results');
+    setupArea.hidden = active !== 'setup';
+    resultsArea.hidden = active !== 'results';
+  };
+  const setupTab = button('Setup', () => showPathways('setup'));
+  const resultsTab = button('Results', () => showPathways('results'));
+  resultsTab.disabled = true;
+  workspaceTabs.append(setupTab, resultsTab);
+  resultsArea.append(attempts, completedResults);
   const reset = () => {
     result.replaceChildren();
     assessment.replaceChildren();
   };
   const inspect = () => {
     const values = { tool, release: version.value, output, inspection, local: local.value.trim() };
-    const route = file.files.length ? () => workspaceUpload('workspace/package/upload', { tool, release: version.value }, file.files[0]) : 'workspace/package';
+    const route = file.files.length ? () => workspaceUpload('workspace/package/upload',
+      { tool, release: version.value, filename: file.files[0].name }, file.files[0]) : 'workspace/package';
     reset();
     runAnalysis(route, values, status, run, stop, job => {
       if (job.result.route_to) result.replaceChildren(renderWorkspaceJob(job));
-      else {
+      else if (pathways) {
+        packageInput.open = false;
+        const runAssessment = (values, progress, start, cancel) =>
+          runAnalysis('workspace/package/run', values, progress, start, cancel, completed => {
+            const report = completed.result;
+            const content = pathwaysOutput(report, report.output, {}, context.project);
+            if (report.assessment.status === 'complete') {
+              attempts.replaceChildren();
+              completedResults.replaceChildren(content);
+            } else if (completedResults.childElementCount) {
+              const disclosure = node('details', 'pathways-disclosure');
+              disclosure.open = report.assessment.status === 'unsuccessful';
+              disclosure.append(node('summary', '', report.assessment.status === 'partial' ? 'Latest attempt · partial results' :
+                'Latest attempt · no computed results'), content);
+              attempts.replaceChildren(disclosure, node('p', 'muted', 'Last completed assessment'));
+            } else attempts.replaceChildren(content);
+            progress.textContent = report.assessment.status === 'complete' ? 'Complete' : 'See the assessment outcome in Results.';
+            resultsTab.disabled = false;
+            showPathways('results');
+            resultsTab.focus();
+          });
+        const summary = document.createElement('details');
+        summary.className = 'pathways-disclosure';
+        const label = job.result.packageLabel || 'Inspected package';
+        summary.append(node('summary', '', `${label} · ecoinvent ${job.result.release} · Pathways ${job.result.version}`),
+          packageSummary(job.result.summary));
+        result.replaceChildren(summary);
+        assessment.replaceChildren(pathwaysSetup(job, {
+          node, button, field: settingsField, panel, table, runner: workspaceRunner, runAssessment,
+        }));
+      } else {
         const assessmentOutput = node('div', 'results-stack');
         assessment.replaceChildren(packageAssessment(job, selection, assessmentOutput));
         result.replaceChildren(panel(`${kind} package · ${job.result.version}`, packageSummary(job.result.summary)),
@@ -2956,7 +3025,13 @@ async function openPackage(kind, initial = {}) {
   version.addEventListener('change', reset);
   local.addEventListener('change', reset);
   form.addEventListener('submit', event => { event.preventDefault(); inspect(); });
-  page.append(workspaceColumns([capturedFlow, panel('Inventory package', form), assessment], [status, result]));
+  if (pathways) {
+    packageInput.open = true;
+    packageInput.append(node('summary', '', 'Inventory package'), form);
+    setupArea.append(packageInput, result, assessment);
+    page.append(workspaceTabs, setupArea, resultsArea);
+    showPathways('setup');
+  } else page.append(workspaceColumns([capturedFlow, panel('Inventory package', form), assessment], [status, result]));
   if (output || inspection) {
     if (page.isConnected) inspect();
     else page.addEventListener('workspace-resume', inspect, { once: true });
@@ -2964,32 +3039,11 @@ async function openPackage(kind, initial = {}) {
 }
 
 function packageAssessment(job, selection, output) {
-  const { summary, methods, tool } = job.result;
+  const { summary, methods } = job.result;
   const form = node('form', 'project-form');
   const chosen = workspaceMulti(form, 'Impact categories', methods, value => Array.isArray(value) ? value.join(' · ') : String(value));
   const results = node('div', 'results-stack');
-  let inputs;
-  if (tool === 'trails') inputs = trailInputs(form, summary, selection);
-  else {
-    const dimensions = {};
-    for (const [key, label] of Object.entries({ models: 'Models', pathways: 'Pathways', years: 'Years', regions: 'Regions', variables: 'Scenario variables' })) {
-      dimensions[key] = workspaceMulti(form, label, summary[key]);
-    }
-    const scope = node('p', 'muted');
-    scope.setAttribute('role', 'status');
-    form.append(scope);
-    const available = new Set(summary.scenario_years.map(row => JSON.stringify(row)));
-    inputs = () => {
-      const selection = Object.fromEntries(Object.entries(dimensions).map(([key, control]) => [key, control.values()]));
-      const choices = Object.values(selection);
-      const combinations = summary.combinations.filter(row => available.has(JSON.stringify(row.slice(0, 3)))
-        && row.every((value, index) => choices[index].includes(value))).length;
-      scope.textContent = `${(combinations * chosen.values().length).toLocaleString()} combinations with the selected impact categories`;
-      return selection;
-    };
-    form.addEventListener('change', inputs);
-    inputs();
-  }
+  const inputs = trailInputs(form, summary, selection);
   const { run, stop, status } = workspaceRunner(form, 'Run assessment');
   output.append(status, results);
   form.addEventListener('submit', event => {
@@ -6694,6 +6748,7 @@ async function openSavedReport(id, fromJobs = false) {
       } });
     }
     else if (result.results) content = edgesResults(result);
+    else if (tool === 'pathways' && result.assessment) content = pathwaysOutput(result, id, report.chartState);
     else if (result.tables) content = workspaceTables(result);
     else if (report.kind === 'Import receipt') content = receiptDetails(result);
     else content = node('pre', 'output-json', JSON.stringify(result, null, 2));

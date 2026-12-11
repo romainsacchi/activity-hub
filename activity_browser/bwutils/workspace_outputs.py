@@ -119,3 +119,33 @@ def relink_output(project, output, path):
     if not output.digest or file_identity(path) != output.digest:
         raise ValueError("This file does not match the original output.")
     return _write_record(project, replace(output, artifact=str(path)))
+
+
+def pathways_chart_state(project, output, state=None):
+    """Keep the last chart selection separate from the immutable assessment."""
+    if output.workspace != "Pathways" or output.kind not in {"Assessment", "Assessment attempt"}:
+        raise ValueError("Choose a saved Pathways assessment.")
+    if UUID(hex=output.record_id).hex != output.record_id:
+        raise ValueError("Choose a valid Pathways assessment.")
+    path = _folder(project) / "chart_state" / f"{output.record_id}.json"
+    if state is None:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    labels = ("variable", "category", "model", "region")
+    if not isinstance(state, dict) or set(state) != {*labels, "point"}:
+        raise ValueError("Choose a valid Pathways chart scope.")
+    if any(not isinstance(state[key], str) or not 0 < len(state[key]) <= 2048 for key in labels):
+        raise ValueError("Choose a valid Pathways chart scope.")
+    point = state["point"]
+    if point is not None and (
+        not isinstance(point, list) or len(point) != 2 or not isinstance(point[0], str)
+        or not 0 < len(point[0]) <= 2048 or type(point[1]) is not int
+    ):
+        raise ValueError("Choose a valid Pathways chart point.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state), encoding="utf-8")
+    temporary.replace(path)
+    return state

@@ -739,14 +739,19 @@ class ProjectSession:
 
     def open_output(self, identifier):
         import json
+        from activity_browser.bwutils.workspace_outputs import pathways_chart_state
 
         output = self.output_record(identifier, require_file=True)
         path = Path(output.artifact)
         if path.suffix.lower() != ".json":
             raise ValueError("Open this file through the package workspace or download it from Project outputs.")
+        result = json.loads(path.read_text(encoding="utf-8"))
+        chart = ({"chartState": pathways_chart_state(bd.projects.dir, output)}
+                 if output.workspace == "Pathways" and output.kind in {"Assessment", "Assessment attempt"}
+                 and isinstance(result, dict) and result.get("assessment") else {})
         return {"workspace": output.workspace, "title": output.title, "version": output.version,
                 "project": output.project, "kind": output.kind,
-                "provenance": output.provenance, "result": json.loads(path.read_text(encoding="utf-8"))}
+                "provenance": output.provenance, "result": result, **chart}
 
     def relink_output(self, identifier, receive):
         from activity_browser.bwutils.workspace_outputs import (

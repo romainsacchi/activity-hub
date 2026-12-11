@@ -776,10 +776,12 @@ def open_package(session, values, upload=None):
         if upload is not None:
             path = Path(temporary) / "inventory.zip"
             upload(path)
+            package_label = Path(str(values.get("filename") or path.name)).name
         elif local := values.get("local"):
             path = Path(local).expanduser().resolve()
             if not (path.is_dir() or path.is_file() and path.suffix.lower() in {".json", ".zip"}):
                 raise ValueError("Choose a local package folder, ZIP, or datapackage.json descriptor.")
+            package_label = path.parent.name if path.name == "datapackage.json" else path.name
         elif values.get("inspection"):
             previous = session.jobs.lookup(values.get("inspection"))
             previous.collect()
@@ -789,6 +791,7 @@ def open_package(session, values, upload=None):
             path = path_in_job(previous.path)
             release = release or inspected["release"]
             source_output = inspected.get("sourceOutput")
+            package_label = inspected.get("packageLabel", "Inventory package")
         else:
             output = session.output_record(values.get("output"), require_file=True)
             if not output.kind.endswith("package"):
@@ -796,6 +799,7 @@ def open_package(session, values, upload=None):
             path = Path(output.artifact)
             release = release or output.provenance.get("source_version", "")
             source_output = output.record_id
+            package_label = output.title
         if not release:
             raise ValueError("Enter the ecoinvent release for the package's impact assessment.")
         try:
@@ -827,7 +831,7 @@ def open_package(session, values, upload=None):
         def finalize(_project, _folder, result):
             result.pop("package", None)
             result.update(inspection=True, release=release, tool=tool, packageDigest=file_identity(path_in_job(_folder)),
-                          projectID=project_id, sourceOutput=source_output)
+                          projectID=project_id, sourceOutput=source_output, packageLabel=package_label)
 
         return session.jobs.start("workspace", f"Review {summary['kind']} package", config,
                                   snapshot=False, prepare=prepare, finalize=finalize, keep=True)
@@ -882,9 +886,18 @@ def run_package(session, values):
         raise ValueError("Inspect the package for this workspace first.")
     tool = info["tool"]
     summary = info["summary"]
+    family = values.get("family", "regular")
+    if family not in ("regular", "edges") or (tool != "pathways" and family != "regular"):
+        raise ValueError("Choose one method family for this assessment.")
+    edges = info.get("edges", {})
+    if family == "edges" and (blocker := edges.get("blocker", "")):
+        raise ValueError(blocker)
+    method_details = edges.get("methods", []) if family == "edges" else info.get("methodDetails", [])
+    catalogue = [method["id"] for method in method_details] if family == "edges" else info["methods"]
     methods = values.get("methods")
-    if not isinstance(methods, list) or not methods or any(method not in info["methods"] for method in methods):
-        raise ValueError("Choose at least one impact category available in this assessment.")
+    if not isinstance(methods, list) or not methods or any(method not in catalogue for method in methods):
+        raise ValueError("Choose impact categories available in the selected method family.")
+    methods = [method for index, method in enumerate(methods) if method not in methods[:index]]
     config = {"tool": tool, "operation": "assess", "package": str(path_in_job(inspected.path)),
               "ecoinvent_version": info["release"], "methods": methods}
     reference = None
@@ -908,13 +921,31 @@ def run_package(session, values):
         dimensions = ("models", "pathways", "years", "regions", "variables")
         for key in dimensions:
             selection = values.get(key)
-            if not isinstance(selection, list) or not selection or any(item not in summary[key] for item in selection):
+            value_type = int if key == "years" else str
+            if not isinstance(selection, list) or not selection or any(
+                type(item) is not value_type or item not in summary[key] for item in selection
+            ):
                 raise ValueError(f"Choose available {key} from the package.")
-            config[key] = selection
-        available = {tuple(row) for row in summary["scenario_years"]}
-        if not any(tuple(row[:3]) in available and all(item in config[key] for key, item in zip(dimensions, row, strict=True))
-                   for row in summary["combinations"]):
+            config[key] = list(dict.fromkeys(selection))
+        selections = [set(config[key]) for key in dimensions]
+        combinations = [
+            row for row in summary["combinations"]
+            if all(item in selected for item, selected in zip(row, selections, strict=True))
+        ]
+        if not combinations:
             raise ValueError("The selected dimensions contain no available scenario combinations.")
+        if family == "edges":
+            missing = sorted({row[0] for row in combinations} - set(edges["models"]))
+            if missing:
+                raise ValueError(f"The runtime has no edges topology for {', '.join(missing)}.")
+        calendar = [row for row in summary["calendar"]
+                    if row[0] in selections[0] and row[1] in selections[1] and row[3] in selections[3]]
+        config.update(
+            family=family, combinations=combinations, calendar=calendar,
+            methodDetails=[next(item for item in method_details if item["id"] == method) for method in methods],
+            variableUnits={variable: summary["variableUnits"][variable] for variable in config["variables"]},
+            packageLabel=info.get("packageLabel", "Inventory package"),
+        )
         title, workspace = "Scenario assessment · Pathways", "Pathways"
     provenance = {key: value for key, value in config.items() if key != "package"}
     provenance.update({"Package SHA-256": info["packageDigest"], "Inventory scenarios": summary["scenario_years"]})
@@ -932,8 +963,22 @@ def run_package(session, values):
                                      version=result["version"], project_name=project, provenance=provenance, artifact=path)
             result["parquetOutput"] = artifact.record_id
         result["workspace"] = workspace
-        record = record_output(directory, title=title, workspace=workspace, kind="Assessment", result=result,
+        assessment = result.get("assessment", {})
+        completed = assessment.get("status", "complete") == "complete"
+        kind = "Assessment" if completed else "Assessment attempt"
+        record = record_output(directory, title=title if completed else "Scenario assessment attempt · Pathways",
+                               workspace=workspace, kind=kind, result=result,
                                version=result["version"], project_name=project, provenance=provenance)
         result["output"] = record.record_id
 
     return session.jobs.start("workspace", title, config, finalize=finalize, snapshot=False)
+
+
+def save_pathways_chart(session, values):
+    from activity_browser.bwutils.workspace_outputs import pathways_chart_state
+
+    state = values.get("state")
+    if state is None:
+        raise ValueError("Choose a valid Pathways chart scope.")
+    output = session.output_record(values.get("id"))
+    return pathways_chart_state(bd.projects.dir, output, state)

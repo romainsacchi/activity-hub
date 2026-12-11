@@ -171,12 +171,13 @@ def _legacy_pathways_matrices(filepaths):
             header = next(rows, [])
             index_header = source.name.endswith("_matrix_index.csv") and header[:1] == ["name"] and header[-1:] == ["index"]
             temporal_columns = header[10:12] == ["flip", "temporal_distribution"]
-            if not (index_header or temporal_columns):
+            model, scenario, year, name = source.parts[-4:]
+            if not (index_header or temporal_columns or model != model.lower()):
                 resolved.append(filename)
                 continue
             # Keep the model, pathway and year directory names used by Pathways
             # to locate each matrix. The original input package stays intact.
-            relative = Path(*source.parts[1:][-4:])
+            relative = Path(model.lower(), scenario, year, name)
             target = Path.cwd() / "pathways-legacy-matrices" / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open("w", encoding="utf-8", newline="") as output:
@@ -185,6 +186,8 @@ def _legacy_pathways_matrices(filepaths):
                     writer.writerow(header[:11])
                     writer.writerows(row[:11] for row in rows)
                 else:
+                    if not index_header:
+                        writer.writerow(header)
                     writer.writerows(rows)
             resolved.append(str(target))
     return resolved
@@ -193,25 +196,17 @@ def _legacy_pathways_matrices(filepaths):
 def _pathways(config, path, info, legacy):
     from pathways import Pathways
 
+    from .workspace_pathways import assess, catalogue
+
     engine = Pathways(str(path), ecoinvent_version=config["ecoinvent_version"], debug=False)
     if config["operation"] == "inspect":
         available = set(engine.scenarios.coords["variables"].values.tolist())
         info["variables"] = [variable for variable in info["variables"] if variable in available]
         info["combinations"] = [row for row in info["combinations"] if row[4] in available]
-        return {"summary": info, "methods": engine.lcia_methods}
+        return {"summary": info, "methods": engine.lcia_methods, **catalogue(engine, legacy)}
     if legacy:
         engine.filepaths = _legacy_pathways_matrices(engine.filepaths)
-    engine.calculate(
-        models=config["models"], scenarios=config["pathways"], years=config["years"],
-        regions=config["regions"], variables=config["variables"], methods=config["methods"],
-        multiprocessing=False,
-    )
-    if engine.lca_results is None:
-        raise ValueError("Pathways produced no result for the selected combinations.")
-    return {
-        "tables": [_xarray_table("Scenario results", engine.lca_results, "impact")],
-        "parquet": engine.export_results(str(Path.cwd() / "pathways-results")),
-    }
+    return assess(engine, config, info)
 
 
 def _sum_trails_activities(array):

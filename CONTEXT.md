@@ -52,7 +52,15 @@ A package containing year-specific inventory matrices for one model and pathway,
 
 ### Pathways package
 
-A package containing scenario variables, mappings from those variables to **Activities**, and inventory matrices for scenario-wide assessment in Pathways.
+A package containing **Pathways scenario variables**, mappings from those variables to **Activities**, and inventory matrices for scenario-wide assessment in Pathways.
+
+### Pathways scenario variable
+
+A named quantity in a **Pathways package** with values for specific models, pathways, regions, and years. Its values supply demand for the mapped **Activities** in an assessment.
+
+### Pathways scenario combination
+
+One **Pathways scenario variable** for a specific model, pathway, region, and year. The combination is available for assessment when its **Pathways package** supplies both the scenario value and inventory matrices for that model, pathway, and year.
 
 ### Database
 

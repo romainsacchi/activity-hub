@@ -5961,6 +5961,57 @@ def test_trails_reference_keeps_functional_product_and_processor_identity(browse
     assert reference["key"] == ["functional", "product_2"]
 
 
+@pytest.mark.skipif(not os.environ.get("AB_TEST_PATHWAYS_BROWSER"), reason="Set AB_TEST_PATHWAYS_BROWSER to a Playwright engine.")
+def test_pathways_browser_redesign_and_restart(preview_environment):
+    from runpy import run_path
+
+    from playwright.sync_api import sync_playwright
+
+    env, log = preview_environment
+    fixture = run_path(str(Path(__file__).with_name("fixtures") / "pathways_package.py"))
+    package = log.with_name("pathways-controlled.zip")
+    fixture["write_pathways_package"](package)
+    smoke = run_path(str(Path(__file__).resolve().parents[1] / "packaging" / "smoke-web.py"))
+    with sync_playwright() as playwright:
+        browser = getattr(playwright, os.environ["AB_TEST_PATHWAYS_BROWSER"]).launch()
+        try:
+            smoke["check_pathways_redesign"](
+                browser, partial(running_preview, env, log), package, Path(env["ACTIVITY_HUB_TEST_JOB_GATE"]),
+            )
+        finally:
+            browser.close()
+
+
+@pytest.mark.skipif(find_spec("pathways") is None, reason="Pathways is optional on this Python version.")
+def test_pathways_regional_factor_and_unsupported_demand_unit(browser_session, tmp_path):
+    from runpy import run_path
+
+    url, _ = browser_session
+    context = select_project(url)
+    fixture = run_path(str(Path(__file__).with_name("fixtures") / "pathways_package.py"))
+    package = tmp_path / "pathways-controlled.zip"
+    fixture["write_pathways_package"](package)
+    upload = urlencode({**context, "tool": "pathways", "release": "3.11"})
+    inspected = complete_job(url, f"/api/workspace/package/upload?{upload}", upload=package.read_bytes())
+    aware = ["AWARE 2.0", "Country", "all", "yearly"]
+    assert aware in [method["id"] for method in inspected["result"]["edges"]["methods"]]
+    result = complete_job(url, "/api/workspace/package/run", {
+        **context, "inspection": inspected["id"], "family": "edges", "methods": [aware],
+        "models": ["remind"], "pathways": ["Baseline"], "years": [2040], "regions": ["EUR"],
+        "variables": ["Electricity supply", "Hydrogen demand"],
+    })["result"]
+    assert result["assessment"]["status"] == "partial", result["assessment"]["outcomes"]
+    computed, skipped = result["assessment"]["outcomes"]
+    assert computed["status"] == "computed" and computed["combination"][-1] == "Electricity supply"
+    assert skipped["status"] == "skipped" and skipped["combination"][-1] == "Hydrogen demand"
+    assert "no conversion from cubic meter to kilogram" in skipped["reason"]
+    [report] = result["tables"]
+    [score] = [dict(zip(report["columns"], row, strict=True)) for row in report["rows"]]
+    # CH water returned from a CPC 011 activity uses the irrigated factor.
+    assert score["act_category"] == "011" and score["location"] == "CH"
+    assert score["impact"] == pytest.approx(-2.07)
+
+
 @pytest.mark.parametrize(("workspace", "test_variable", "release"), [
     ("trails", "AB_TEST_TRAILS_PACKAGE", "3.12"),
     ("pathways", "AB_TEST_PATHWAYS_PACKAGE", "3.11"),
@@ -5970,7 +6021,7 @@ def test_real_scenario_package_workspaces(browser_session, workspace, test_varia
     if not location:
         pytest.skip(f"Set {test_variable} to a supported scenario inventory package.")
     archive = package_bytes(location)
-    url, _ = browser_session
+    url, env = browser_session
     context = select_project(url)
     other = "pathways" if workspace == "trails" else "trails"
     upload = urlencode({**context, "tool": other, "release": release})
@@ -6020,6 +6071,8 @@ def test_real_scenario_package_workspaces(browser_session, workspace, test_varia
             browser_request(url, "/api/workspace/package/run", {**payload, "reviewed": True, "provider": wrong_provider["index"]})
         payload["reviewed"] = True
     else:
+        assert summary["variableUnits"][summary["variables"][0]] == ["kilogram"]
+        assert all(row[:3] in summary["scenario_years"] for row in summary["combinations"])
         payload.update(models=summary["models"], pathways=summary["pathways"], years=[2050],
                        regions=[summary["regions"][0]], variables=[summary["variables"][0]])
     result = complete_job(url, "/api/workspace/package/run", payload)["result"]
@@ -6029,19 +6082,73 @@ def test_real_scenario_package_workspaces(browser_session, workspace, test_varia
         saved = json.load(reply)
     assert saved["provenance"]["Package SHA-256"] == inspected["result"]["packageDigest"]
     if workspace == "pathways":
+        from collections import defaultdict
         from pyarrow import parquet
 
-        scores = result["tables"][0]
-        scenario_column = scores["columns"].index("scenario")
-        assert {row[scenario_column] for row in scores["rows"]} == {"Scenario A", "Scenario B"}
-        query = urlencode({**context, "id": result["parquetOutput"]})
-        with browser_request(url, f"/api/output/file?{query}") as reply:
-            data = reply.read()
-        assert data[:4] == data[-4:] == b"PAR1"
-        exported = parquet.read_table(BytesIO(data)).to_pandas()
-        nonzero = [row for row in scores["rows"] if row[-1]]
-        assert set(exported["scenario"]) == {row[scenario_column] for row in nonzero}
-        assert sorted(exported["value"]) == pytest.approx(sorted(row[-1] for row in nonzero))
+        edge_method = next(item for item in inspected["result"]["edges"]["methods"]
+                           if item["id"] == ["ImpactWorld+ 2.1", "Climate change, short term", "midpoint"])
+        with pytest.raises(HTTPError, match="400"):
+            browser_request(url, "/api/workspace/package/run", {**payload, "family": "edges"})
+        limited = complete_job(url, "/api/workspace/package", {
+            **context, "tool": workspace, "release": "3.10.1", "inspection": inspected["id"],
+        })
+        assert "3.11" in limited["result"]["edges"]["blocker"]
+        with pytest.raises(HTTPError, match="400") as rejected:
+            browser_request(url, "/api/workspace/package/run", {
+                **payload, "inspection": limited["id"], "family": "edges", "methods": [edge_method["id"]],
+            })
+        assert "verified for ecoinvent 3.11" in json.load(rejected.value)["error"]
+        gate = Path(env["ACTIVITY_HUB_TEST_JOB_GATE"])
+        gate.touch()
+        try:
+            with browser_request(url, "/api/workspace/package/run", {
+                **payload, "family": "edges", "methods": [edge_method["id"]],
+            }) as reply:
+                started = json.load(reply)
+            select_project(url, "Archive")
+        finally:
+            gate.unlink(missing_ok=True)
+        edge_job = wait_for_job(url, started["id"])
+        assert edge_job["state"] == "complete", edge_job["error"]
+        edge_result = edge_job["result"]
+        with pytest.raises(HTTPError, match="400"):
+            browser_request(url, f"/api/output?id={edge_result['output']}")
+        context = select_project(url)
+        totals = {}
+        for family, selected, assessment in (("regular", method, result), ("edges", edge_method["id"], edge_result)):
+            with browser_request(url, f"/api/output?id={assessment['output']}") as reply:
+                report = json.load(reply)
+            details = assessment["assessment"]
+            assert details["status"] == "complete", details["outcomes"]
+            assert report["result"]["assessment"] == details
+            assert report["provenance"]["Package SHA-256"] == inspected["result"]["packageDigest"]
+            assert report["provenance"]["methods"] == [selected]
+            assert details["family"] == family
+            [category] = details["methods"]
+            assert category["id"] == selected
+            assert category["unit"] == ("kg CO2-Eq" if family == "regular" else "kg CO2 eq (short)")
+            assert {(item["combination"][1], item["status"]) for item in details["outcomes"]} == {
+                ("Scenario A", "computed"), ("Scenario B", "computed"),
+            }
+            scores = assessment["tables"][0]
+            scenario_column = scores["columns"].index("scenario")
+            category_column = scores["columns"].index("impact_category")
+            assert {row[category_column] for row in scores["rows"]} == {category["category"]}
+            query = urlencode({**context, "id": assessment["parquetOutput"]})
+            with browser_request(url, f"/api/output/file?{query}") as reply:
+                data = reply.read()
+            assert data[:4] == data[-4:] == b"PAR1"
+            exported = parquet.read_table(BytesIO(data)).to_pandas()
+            assert set(exported["scenario"]) == {"Scenario A", "Scenario B"}
+            grouped = defaultdict(float)
+            for row in scores["rows"]:
+                grouped[row[scenario_column]] += row[-1]
+            assert exported.groupby("scenario")["value"].sum().to_dict() == pytest.approx(dict(grouped))
+            totals[family] = dict(grouped)
+        # In this package the sole elementary flow is fossil CO₂ to air.
+        # Both selected climate methods characterize it at 1 per kg.
+        assert totals["edges"] == pytest.approx(totals["regular"])
+        assert totals["regular"] == pytest.approx({"Scenario A": 1620.253165, "Scenario B": 1645.569620})
     else:
         assert saved["provenance"]["Brightway reference flow"] == {key: value for key, value in reference.items() if key != "id"}
         assert saved["provenance"]["amount"] == 1.25

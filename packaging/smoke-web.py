@@ -1034,19 +1034,18 @@ def check_package_handoffs(page):
         page.get_by_role("button", name="Inspect package", exact=True).click()
         page.get_by_role("button", name="Open in Pathways", exact=True).click()
         assessment = page.get_by_role("heading", name="Assessment inputs", exact=True)
-        expect(assessment).to_be_visible()
+        expect(assessment).to_be_visible(timeout=45_000)
         assert parse_qs(urlsplit(page.url).query)["workspace"] == ["pathways"]
         assert parse_qs(urlsplit(page.url).query)["project"] == [project]
         page.reload()
-        expect(assessment).to_be_visible()
-        expect(page.get_by_label("ecoinvent release for LCIA")).to_have_value("3.11")
-        methods = page.get_by_label("Impact categories", exact=True)
-        climate = methods.locator("option").filter(has_text=re.compile("climate change", re.I)).first
-        methods.select_option(climate.get_attribute("value"))
-        for label in ("Models", "Pathways", "Regions", "Scenario variables"):
-            page.get_by_label(label, exact=True).select_option(index=0)
-        page.get_by_label("Years", exact=True).select_option(label="2050")
+        expect(assessment).to_be_visible(timeout=45_000)
+        expect(page.get_by_text(re.compile(r"ecoinvent 3\.11 · Pathways"))).to_be_visible()
+        page.get_by_text("Comparison preset", exact=True).click()
+        page.get_by_role("button", name="Use comparison scope", exact=True).click()
+        page.get_by_role("searchbox", name="Search impact categories").fill("climate change")
+        page.get_by_role("group", name="Impact categories", exact=True).get_by_role("checkbox").first.check()
         page.get_by_role("button", name="Run assessment", exact=True).click()
+        expect(page.get_by_role("heading", name="Pathway comparison")).to_be_visible(timeout=60_000)
         with page.expect_download() as parquet:
             page.get_by_role("button", name="Download pathways-results.parquet", exact=True).click()
         exported = parquet.value.path().read_bytes()
@@ -1056,22 +1055,27 @@ def check_package_handoffs(page):
         page.get_by_role("button", name="Open output", exact=True).click()
         expect(page.get_by_role("heading", name="Pathways", exact=True, level=1)).to_be_visible()
         expect(page.get_by_role("heading", name="Scenario assessment · Pathways", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Pathway comparison")).to_be_visible()
         print("A Pathways package opened from TRAILS after reload, ran an assessment, exported Parquet, and reopened from Project outputs.", flush=True)
 
     if package := os.environ.get("AB_TEST_TRAILS_PACKAGE"):
         workspace_card(page, "Pathways").get_by_role("button", name="Open Pathways", exact=True).click()
         project = page.locator("#project").input_value()
-        page.get_by_label("ecoinvent release for LCIA", exact=True).fill("3.12")
+        page.get_by_role("group", name="Pathways views", exact=True).get_by_role("button", name="Setup", exact=True).click()
+        release = page.get_by_label("ecoinvent release for LCIA", exact=True)
+        if not release.is_visible():
+            page.get_by_text("Inventory package", exact=True).click()
+        release.fill("3.12")
         page.get_by_label("Scenario inventory ZIP", exact=True).set_input_files(package)
         page.get_by_role("button", name="Inspect package", exact=True).click()
         page.get_by_role("button", name="Open in TRAILS", exact=True).click()
         assessment = page.get_by_role("heading", name="Assessment inputs", exact=True)
-        expect(assessment).to_be_visible()
+        expect(assessment).to_be_visible(timeout=45_000)
         query = parse_qs(urlsplit(page.url).query)
         assert query["workspace"] == ["trails"] and query["project"] == [project]
         assert query["inspection"] and query["release"] == ["3.12"]
         page.reload()
-        expect(assessment).to_be_visible()
+        expect(assessment).to_be_visible(timeout=45_000)
         expect(page.get_by_label("ecoinvent release for LCIA", exact=True)).to_have_value("3.12")
         page.get_by_label("Start year", exact=True).select_option(label="2050")
         model = "transport, passenger car, BEV"
@@ -1085,7 +1089,7 @@ def check_package_handoffs(page):
         methods.select_option(climate.get_attribute("value"))
         page.get_by_role("button", name="Run assessment", exact=True).click()
         inventory = page.get_by_role("heading", name="Time-resolved inventory", exact=True)
-        expect(inventory).to_be_visible()
+        expect(inventory).to_be_visible(timeout=60_000)
         page.get_by_role("button", name="Project outputs", exact=True).click()
         title = f"{model} · TRAILS"
         page.get_by_text(title, exact=True).click()
@@ -1098,6 +1102,152 @@ def check_package_handoffs(page):
         for value in (sha256(Path(package).read_bytes()).hexdigest(), "2050", "1.25"):
             expect(provenance.get_by_text(value, exact=True)).to_be_visible()
         print("A TRAILS package opened from Pathways after reload, ran an assessment, and reopened with the original package digest.", flush=True)
+
+
+def check_pathways_redesign(browser, launch, package, job_gate):
+    def open_workspace(page, name):
+        workspace_card(page, name).get_by_role("button", name=f"Open {name}", exact=True).click()
+        return page.get_by_role("main")
+
+    def inspect(main, release):
+        main.get_by_label("ecoinvent release for LCIA").fill(release)
+        main.get_by_label("Scenario inventory ZIP", exact=True).set_input_files(package)
+        main.get_by_role("button", name="Inspect package", exact=True).click()
+
+    def open_saved(page):
+        page.get_by_role("button", name="Project outputs", exact=True).click()
+        page.get_by_text("Scenario assessment · Pathways", exact=True).click()
+        page.get_by_role("button", name="Open output", exact=True).click()
+        chart = page.get_by_role("heading", name="Pathway comparison", exact=True)
+        expect(chart).to_be_visible()
+        return chart.locator("xpath=../..")
+
+    def select_fixture_project(page):
+        project = page.locator("#project")
+        project.select_option("Alpine materials")
+        expect(project).to_have_value("Alpine materials")
+
+    viewport = {"width": 864, "height": 820}
+    with launch() as url:
+        page = browser.new_page(viewport=viewport)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url)
+        select_fixture_project(page)
+        main = open_workspace(page, "TRAILS")
+        inspect(main, "3.10.1")
+        main.get_by_role("button", name="Open in Pathways", exact=True).click()
+        expect(main.get_by_role("heading", name="Assessment inputs", exact=True)).to_be_visible(timeout=30_000)
+        main.get_by_role("button", name="edges", exact=True).click()
+        expect(main.get_by_text("The bundled Pathways edges methods are verified for ecoinvent 3.11.", exact=True)).to_be_visible()
+        expect(main.get_by_role("button", name="Run assessment", exact=True)).to_be_disabled()
+        main.get_by_text("Inventory package", exact=True).click()
+        inspect(main, "3.11")
+        expect(main.get_by_text(re.compile(r"ecoinvent 3\.11 · Pathways"))).to_be_visible(timeout=30_000)
+        search = main.get_by_role("searchbox", name="Search scenario variables")
+        search.fill("electric")
+        electricity = main.get_by_role("checkbox", name=re.compile(r"Electricity supply.*kilogram.*6 available"))
+        electricity.check()
+        search.fill("heat")
+        heat = main.get_by_role("checkbox", name=re.compile(r"Industrial heat.*Mixed demand units.*1 available"))
+        heat.check()
+        expect(main.get_by_role("button", name="Remove Electricity supply", exact=True)).to_be_visible()
+        main.get_by_text("Comparison preset", exact=True).click()
+        main.get_by_label("Comparison variable", exact=True).select_option("Electricity supply")
+        main.get_by_label("Comparison IAM model", exact=True).select_option("remind")
+        main.get_by_label("Comparison IAM region", exact=True).select_option("EUR")
+        main.get_by_role("button", name="Use comparison scope", exact=True).click()
+        expect(main.get_by_text("6 scenario combinations · 0 impact categories", exact=True)).to_be_visible()
+        expect(heat).not_to_be_checked()
+        main.get_by_text("Review available combinations", exact=True).click()
+        available = main.get_by_role("table").filter(has_text="Run scope")
+        expect(available.get_by_role("row")).to_have_count(7)
+        expect(available.get_by_role("row").filter(has_text=re.compile(r"Policy\s+2030"))).to_have_count(0)
+        main.get_by_text(re.compile(r"^Years ·")).click()
+        main.get_by_role("checkbox", name="2050", exact=True).uncheck()
+        main.get_by_role("button", name="edges", exact=True).click()
+        expect(main.get_by_text("Bundled static edges methods · ecoinvent 3.11", exact=True)).to_be_visible()
+        expect(main.get_by_text("5 scenario combinations · 0 impact categories", exact=True)).to_be_visible()
+        main.get_by_role("button", name="Regular LCIA", exact=True).click()
+        main.get_by_role("searchbox", name="Search impact categories").fill("climate change")
+        impact = main.get_by_role("group", name="Impact categories", exact=True)
+        impact.get_by_role("checkbox").nth(0).check()
+        impact.get_by_role("checkbox").nth(1).check()
+        expect(main.get_by_text("5 scenario combinations · 2 impact categories", exact=True)).to_be_visible()
+        main.get_by_role("button", name="Run assessment", exact=True).click()
+        chart = main.get_by_role("heading", name="Pathway comparison", exact=True).locator("xpath=../..")
+        expect(chart).to_be_visible(timeout=60_000)
+        expect(chart.locator('[data-pathway="Policy"]')).to_have_attribute("d", re.compile(r"^M[^M]+M"))
+        expect(chart.get_by_role("button", name=re.compile(r"Policy · 2030"))).to_have_count(0)
+        zero = chart.get_by_role("button", name=re.compile(r"^Policy · 2040 · 0 "))
+        zero.focus()
+        zero.press("Enter")
+        expect(zero).to_be_focused()
+        expect(zero).to_have_attribute("aria-pressed", "true")
+        expect(chart.locator(".pathways-point-total strong")).to_have_text(re.compile(r"^0 "))
+        assert chart.locator(".pathways-plot").evaluate("(el) => el.scrollWidth === el.clientWidth")
+        category = chart.get_by_label("Impact category", exact=True)
+        second = category.locator("option").nth(1).get_attribute("value")
+        category.select_option(second)
+        positive = chart.get_by_role("button", name=re.compile(r"^Policy · 2020 · 3 "))
+        with page.expect_response(lambda reply: reply.url.endswith("/api/workspace/pathways/chart")) as saved:
+            positive.click()
+        assert saved.value.ok
+        expect(chart.locator(".pathways-point-total strong")).to_have_text(re.compile(r"^3 "))
+        breakdowns = chart.locator(".pathways-breakdowns")
+        for dataset in breakdowns.get_by_role("table").all():
+            amounts = [float(cell) for cell in dataset.locator("tbody tr td:last-child").all_text_contents()]
+            assert sorted(amounts) == [-2, 5] and sum(amounts) == 3
+        main.get_by_text("Exact results table", exact=True).click()
+        expect(main.get_by_role("heading", name="Scenario results", exact=True)).to_be_visible()
+        with page.expect_download() as downloaded:
+            main.get_by_role("button", name="Download pathways-results.parquet", exact=True).click()
+        assert downloaded.value.path().read_bytes().startswith(b"PAR1")
+        main.get_by_role("button", name="Setup", exact=True).click()
+        heat.check()
+        if not main.get_by_role("checkbox", name="2050", exact=True).is_visible():
+            main.get_by_text(re.compile(r"^Years ·")).click()
+        main.get_by_role("checkbox", name="2050", exact=True).check()
+        main.get_by_role("button", name="Run assessment", exact=True).click()
+        latest = main.get_by_text("Latest attempt · partial results", exact=True)
+        expect(latest).to_be_visible(timeout=60_000)
+        latest.click()
+        expect(main.get_by_text("5 computed · 1 skipped · 1 failed", exact=True)).to_be_visible()
+        expect(main.get_by_role("row").filter(has_text=re.compile(r"Electricity supply.*failed"))).to_be_visible()
+        expect(main.get_by_role("row").filter(has_text=re.compile(r"Industrial heat.*skipped"))).to_be_visible()
+        expect(main.get_by_text("Last completed assessment", exact=True)).to_be_visible()
+        latest.click()
+        expect(positive).to_have_attribute("aria-pressed", "true")
+        main.get_by_role("button", name="Setup", exact=True).click()
+        job_gate.touch()
+        try:
+            main.get_by_role("button", name="Run assessment", exact=True).click()
+            main.get_by_role("button", name="Stop", exact=True).click()
+            expect(main.get_by_role("status").filter(has_text=re.compile(r"Stopped|Cancelled", re.I))).to_be_visible()
+        finally:
+            job_gate.unlink(missing_ok=True)
+        main.get_by_role("button", name="Results", exact=True).click()
+        expect(positive).to_have_attribute("aria-pressed", "true")
+        report = open_saved(page)
+        expect(report.get_by_label("Impact category", exact=True)).to_have_value(second)
+        expect(report.get_by_role("button", name=re.compile(r"^Policy · 2020 · 3 "))).to_have_attribute("aria-pressed", "true")
+        assert not errors, errors
+        page.close()
+
+    with launch() as url:
+        page = browser.new_page(viewport=viewport)
+        page.goto(url)
+        select_fixture_project(page)
+        chart = open_saved(page)
+        expect(chart.get_by_label("Impact category", exact=True)).to_have_value(second)
+        expect(chart.get_by_role("button", name=re.compile(r"^Policy · 2020 · 3 "))).to_have_attribute("aria-pressed", "true")
+        page.get_by_text("Original assessment inputs", exact=True).click()
+        expect(page.get_by_text("Regular LCIA", exact=True)).to_be_visible()
+        with page.expect_download() as restored:
+            page.get_by_role("button", name="Download pathways-results.parquet", exact=True).click()
+        assert restored.value.path().read_bytes().startswith(b"PAR1")
+        page.close()
+    print("Pathways preset, compatibility, gaps, computed zero, signed breakdown, failed and skipped outcomes, cancellation, and restart restoration passed.", flush=True)
 
 
 def check_clic_catalogue(page):

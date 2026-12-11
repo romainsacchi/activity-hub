@@ -4,6 +4,7 @@ import csv
 from contextlib import contextmanager
 import io
 import json
+from math import isfinite
 from pathlib import Path, PurePosixPath
 from shutil import copy2
 from zipfile import ZipFile
@@ -69,26 +70,45 @@ def inspect_package(path, *, providers=False):
                 matrices.setdefault(identity, set()).add(parts[4].lower())
                 if parts[4].lower() == "a_matrix_index.csv":
                     index_paths[identity] = relative
-        if not matrices or any(files != filenames for files in matrices.values()):
+        pathways = {"scenario_data", "mapping"} <= resources.keys()
+        complete = {identity for identity, files in matrices.items() if files == filenames}
+        if not complete or (not pathways and len(complete) != len(matrices)):
             raise ValueError("The package must contain A and B matrices and their indices for each scenario year.")
-        scenarios = sorted({(model, pathway) for model, pathway, _ in matrices})
+        scenarios = sorted({(model, pathway) for model, pathway, _ in complete})
         result = {
             "models": sorted({model for model, _ in scenarios}),
             "pathways": sorted({pathway for _, pathway in scenarios}),
-            "years": sorted({year for _, _, year in matrices}),
-            "scenario_years": sorted(matrices),
+            "years": sorted({year for _, _, year in complete}),
+            "scenario_years": sorted(complete),
         }
-        if {"scenario_data", "mapping"} <= resources.keys():
+        if pathways:
             result["kind"] = "Pathways"
+            inventory_keys = {(model.lower(), pathway, year) for model, pathway, year in complete}
+            result["models"] = sorted({model for model, _, _ in inventory_keys})
+            result["scenario_years"] = sorted(inventory_keys)
             rows = csv.DictReader(io.StringIO(read(resources["scenario_data"]).decode("utf-8-sig")))
             combinations = set()
+            calendar = set()
+            units = {}
             for row in rows:
                 variable = row.get("variables") or row.get("variable")
-                if row.get("region") and variable:
-                    combinations.add((row["model"], row["pathway"], int(row["year"]), row["region"], variable))
+                if not row.get("region") or not variable:
+                    continue
+                identity = (row["model"].lower(), row["pathway"], int(row["year"]), row["region"], variable)
+                calendar.add(identity)
+                unit = (row.get("unit") or "").strip()
+                units.setdefault(variable, set()).add(unit)
+                try:
+                    measured = isfinite(float(row["value"]))
+                except (ValueError, TypeError):
+                    measured = False
+                if measured and identity[:3] in inventory_keys:
+                    combinations.add(identity)
             result["combinations"] = sorted(combinations)
+            result["calendar"] = sorted({row[:4] for row in calendar})
             result["regions"] = sorted({row[3] for row in combinations})
             result["variables"] = sorted({row[4] for row in combinations})
+            result["variableUnits"] = {variable: sorted(units[variable]) for variable in result["variables"]}
         elif len(scenarios) == 1 and not ({"scenario_data", "mapping"} & resources.keys()):
             result["kind"] = "TRAILS"
             if providers:

@@ -22,6 +22,7 @@ STATIC = {
     "/workspace-clic.js": ("workspace-clic.js", "text/javascript; charset=utf-8"),
     "/workspace-clic-comparison.js": ("workspace-clic-comparison.js", "text/javascript; charset=utf-8"),
     "/workspace-edges.js": ("workspace-edges.js", "text/javascript; charset=utf-8"),
+    "/workspace-pathways.js": ("workspace-pathways.js", "text/javascript; charset=utf-8"),
     "/edges-boundaries.js": ("edges-boundaries.js", "text/javascript; charset=utf-8"),
     "/d3.js": (Path(__file__).parent.parent / "static/javascript/d3.js", "text/javascript; charset=utf-8"),
     "/icons/hub.png": (ICONS / "main/activityhub-slate-vermilion.png", "image/png"),
@@ -701,6 +702,12 @@ class HubRequest(BaseHTTPRequestHandler):
 
                     self.server.project.require_project(query.get("project"), int(query["revision"]))
                     data = captured_trail_reference(self.server.project, query.get("id"))
+                case "POST", "/api/workspace/pathways/chart":
+                    from .workspaces import save_pathways_chart
+
+                    values = self.request_data()
+                    self.server.project.require_project(values.get("project"), values.get("revision"))
+                    data = save_pathways_chart(self.server.project, values)
                 case "POST", ("/api/workspace/premise" | "/api/workspace/setup-copy" | "/api/workspace/trails/reference"
                               | "/api/workspace/package" | "/api/workspace/package/run" | "/api/workspace/shrecc"):
                     from .workspaces import (
