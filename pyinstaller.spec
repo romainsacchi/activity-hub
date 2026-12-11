@@ -1,10 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for Activity Browser stand-alone builds (onedir)."""
+"""PyInstaller spec for Activity Hub stand-alone builds (onedir)."""
 import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_data_files, copy_metadata
+from importlib.metadata import version
 from importlib.util import find_spec
+from packaging.version import Version
 
 # SPECPATH is injected by PyInstaller when this file is executed.
 spec_root = Path(SPECPATH).resolve()
@@ -213,6 +215,7 @@ coll = COLLECT(
 )
 
 if sys.platform == "darwin":
+    bundle_version = Version(version("activity-hub")).base_version
     app = BUNDLE(
         coll,
         name="Activity Hub.app",
@@ -221,7 +224,8 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "Activity Hub",
             "CFBundleDisplayName": "Activity Hub",
-            "CFBundleShortVersionString": "3.0.0",
+            "CFBundleShortVersionString": bundle_version,
+            "CFBundleVersion": bundle_version,
             "NSHighResolutionCapable": True,
             # Belt-and-suspenders if console is ever flipped back to True.
             "LSBackgroundOnly": False,

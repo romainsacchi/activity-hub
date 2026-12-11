@@ -7,13 +7,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-AB_VERSION="${AB_VERSION:?AB_VERSION must be set (e.g. 3.0.0b…-stand-alone)}"
+export AB_VERSION="${AB_VERSION:-$(<"$ROOT/VERSION.txt")-stand-alone}"
+INSTALLER_VERSION="${AB_VERSION%-stand-alone}"
 mkdir -p "${ROOT}/dist"
 
 resolve_binary() {
   case "$(uname -s)" in
     Linux*)
-      local appimage="dist/installers/ActivityBrowser-${AB_VERSION}-linux-x86_64.AppImage"
+      local appimage="dist/installers/ActivityHub-${INSTALLER_VERSION}-linux-x86_64.AppImage"
       if [[ ! -f "$appimage" ]]; then
         echo "Missing AppImage: $appimage" >&2
         exit 1
@@ -30,7 +31,7 @@ resolve_binary() {
       printf '%s' "$bin"
       ;;
     MINGW*|MSYS*|CYGWIN*)
-      local setup="dist/installers/ActivityBrowser-${AB_VERSION}-windows-x64-setup.exe"
+      local setup="dist/installers/ActivityHub-${INSTALLER_VERSION}-windows-x64-setup.exe"
       local dest="${ROOT}/dist/smoke-install"
       if [[ ! -f "$setup" ]]; then
         echo "Missing Windows installer: $setup" >&2

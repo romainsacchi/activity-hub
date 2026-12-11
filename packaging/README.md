@@ -1,6 +1,6 @@
 # Packaging
 
-In-repo build inputs for shipping Activity Browser. Install channels (**pip**, **conda**, **stand-alone**) are defined in `CONTEXT.md`; this tree holds the conda and stand-alone build material. Freeze entrypoints (`pyinstaller.spec`, `run-activity-browser.py`) and the legacy `setup.py` shim stay at the repository root.
+In-repo build inputs for shipping Activity Hub. Install channels (**pip**, **conda**, **stand-alone**) are defined in `CONTEXT.md`; this tree holds the conda and stand-alone build material. Freeze entrypoints (`pyinstaller.spec`, `run-activity-browser.py`) and the legacy `setup.py` shim stay at the repository root.
 
 | Path | Role |
 |---|---|
@@ -15,7 +15,7 @@ The public **conda-forge** recipe remains in the [activity-browser-feedstock](ht
 # Stand-alone packaging
 
 Scripts and metadata used by [`.github/workflows/build-executable.yml`](../.github/workflows/build-executable.yml)
-to produce downloadable Activity Browser builds for Windows, macOS, and Linux.
+to produce downloadable Activity Hub builds for Windows, macOS, and Linux.
 
 ## Maintainer workflow
 
@@ -38,7 +38,7 @@ feature → PR into dev → (later) PR: dev → main
 2. When you want public downloads: Actions → **Release Stand-alone** → **Run workflow**.
    - Branch dropdown: choose **`dev`** (not `main`) so GitHub uses the full workflow.
    - Optional: paste a Build Executable run ID; otherwise uses the latest success on `dev`.
-3. That creates an immutable Release tagged `{PyPI}-stand-alone` with versioned installer assets.
+3. That creates an immutable Release tagged `{version}-stand-alone` with installer assets from the selected build.
    Docs and the in-app updater point users at the [Releases](https://github.com/LCA-ActivityBrowser/activity-browser/releases) page (newest `*-stand-alone` tag). See ADR-0015.
 
 ### Enabling “Run workflow” on main (one-time)
@@ -57,22 +57,21 @@ full workflow file from that branch. Running against `main` itself only prints a
 
 | Where | Format | Example |
 |---|---|---|
-| Package metadata (`setup.py` `VERSION`) | same as PyPI AB version | `3.0.0b202611151932` |
-| About / console / installer display | `{PyPI}-stand-alone` | `3.0.0b202611151932-stand-alone` |
-| GitHub Release tag | `{PyPI}-stand-alone` | `3.0.0b202611151932-stand-alone` |
-| Versioned Release assets | include display version | `ActivityBrowser-3.0.0b…-stand-alone-windows-x64-setup.exe` |
+| Package metadata and installer version | Version from [`VERSION.txt`](../VERSION.txt) | `0.1.0` |
+| About display and GitHub Release tag | `{version}-stand-alone` | `0.1.0-stand-alone` |
+| Versioned Release assets | Activity Hub name and package version | `ActivityHub-0.1.0-windows-x64-setup.exe` |
 
 Stand-alone is detected at runtime with `sys.frozen`, not a PEP 440 local version label.
 
-Override the PyPI base with the `ab_version` workflow input when needed.
+Override the default build version with the `ab_version` workflow input when needed. Release Stand-alone reads the version from the selected build's installer filenames and checks that all three match.
 
 ## Outputs
 
 | Platform | Versioned Release asset |
 |---|---|
-| Windows | `ActivityBrowser-{ver}-stand-alone-windows-x64-setup.exe` |
-| macOS (Apple Silicon) | `ActivityBrowser-{ver}-stand-alone-macos-arm64.dmg` |
-| Linux | `ActivityBrowser-{ver}-stand-alone-linux-x86_64.AppImage` |
+| Windows | `ActivityHub-{ver}-windows-x64-setup.exe` |
+| macOS (Apple Silicon) | `ActivityHub-{ver}-macos-arm64.dmg` |
+| Linux | `ActivityHub-{ver}-linux-x86_64.AppImage` |
 
 Public entry point: [Releases](https://github.com/LCA-ActivityBrowser/activity-browser/releases) (choose a `*-stand-alone` tag).
 

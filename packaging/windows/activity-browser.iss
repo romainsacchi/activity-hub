@@ -1,14 +1,16 @@
 ; Inno Setup script for Activity Hub (Windows x64).
 ; Pass version at compile time, e.g.:
-;   iscc /DMyAppVersion=3.0.0b202611151932-stand-alone activity-browser.iss
+;   iscc /DMyAppVersion=0.1.0 activity-browser.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "dev"
+  #define VersionFile FileOpen(AddBackslash(SourcePath) + "..\..\VERSION.txt")
+  #define MyAppVersion Trim(FileRead(VersionFile))
+  #expr FileClose(VersionFile)
 #endif
 
 #define MyAppName "Activity Hub"
-#define MyAppPublisher "Activity Browser contributors"
-#define MyAppURL "https://github.com/LCA-ActivityBrowser/activity-browser"
+#define MyAppPublisher "Activity Hub contributors"
+#define MyAppURL "https://github.com/romainsacchi/activity-hub"
 #define MyAppExeName "activity-browser.exe"
 
 [Setup]
@@ -26,7 +28,9 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE.txt
 OutputDir=..\..\dist\installers
-OutputBaseFilename=ActivityBrowser-{#MyAppVersion}-windows-x64-setup
+OutputBaseFilename=ActivityHub-{#MyAppVersion}-windows-x64-setup
+VersionInfoDescription=Activity Hub Setup
+VersionInfoTextVersion={#MyAppVersion}
 SetupIconFile=activity-hub.ico
 Compression=lzma
 SolidCompression=yes
@@ -53,7 +57,7 @@ Type: files; Name: "{app}\dependencies.txt"
 
 [Files]
 Source: "..\..\dist\activity-browser\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\dist\ActivityBrowser-{#MyAppVersion}-windows-x64-dependencies.txt"; DestDir: "{app}"; DestName: "dependencies.txt"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\dist\ActivityHub-{#MyAppVersion}-windows-x64-dependencies.txt"; DestDir: "{app}"; DestName: "dependencies.txt"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

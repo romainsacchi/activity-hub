@@ -3,11 +3,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-VERSION="${1:?Usage: create-appimage.sh <version>}"
+VERSION="${1:-$(<"$ROOT/VERSION.txt")}"
 ONEDIR="${ROOT}/dist/activity-browser"
 OUT_DIR="${ROOT}/dist/installers"
 APPDIR="${ROOT}/dist/AppDir"
-APPIMAGE_NAME="ActivityBrowser-${VERSION}-linux-x86_64.AppImage"
+APPIMAGE_NAME="ActivityHub-${VERSION}-linux-x86_64.AppImage"
 
 if [[ ! -d "$ONEDIR" ]]; then
   echo "Missing PyInstaller onedir at: $ONEDIR" >&2
@@ -47,7 +47,7 @@ ICON_SRC="${ROOT}/activity_browser/static/icons/main/activityhub-slate-vermilion
 cp "$ICON_SRC" "${APPDIR}/usr/share/icons/hicolor/256x256/apps/activity-browser.png"
 cp "$ICON_SRC" "${APPDIR}/activity-browser.png"
 
-FREEZE_SRC="${ROOT}/dist/ActivityBrowser-${VERSION}-linux-x86_64-dependencies.txt"
+FREEZE_SRC="${ROOT}/dist/ActivityHub-${VERSION}-linux-x86_64-dependencies.txt"
 if [[ -f "$FREEZE_SRC" ]]; then
   cp "$FREEZE_SRC" "${APPDIR}/usr/lib/activity-browser/dependencies.txt"
 fi

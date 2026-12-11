@@ -20,7 +20,7 @@ On Linux ARM64, use the checkout installation above. The Conda package's channel
 
 ### Open Activity Hub
 
-On Apple Silicon Macs, open the standalone DMG, drag **Activity Hub** to **Applications**, and open it from Finder. The standalone build includes Python and the app's dependencies.
+Activity Hub standalone installer filenames begin with `ActivityHub-` followed by the version. On Apple Silicon Macs, open the DMG, drag **Activity Hub** to **Applications**, and open it from Finder. On Windows, run the **Activity Hub Setup** wizard. The standalone builds include Python and the app's dependencies.
 
 Run `activity-hub` or open the installed **Activity Hub** application to start Activity Hub in a separate tab in your default browser. When upgrading, the app opens your configured Brightway data directory and startup Project in place. Use the **Project** menu to switch Projects.
 

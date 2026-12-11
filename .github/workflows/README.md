@@ -165,11 +165,12 @@ Prefer **Re-run failed jobs** on the original tag-push run when the workflow on 
 
 **Triggers:**
 - `pull_request` → `main`
-- `workflow_dispatch` with optional input `ab_version` (empty = latest `activity-browser` on PyPI)
+- `workflow_dispatch` with optional input `ab_version` (empty = `VERSION.txt`)
+- `push` → `codex/windows-installer` (Windows only)
 
-**Purpose:** Builds stand-alone Activity Browser packages with PyInstaller (onedir) plus
-platform installers; uploads workflow artifacts. Version stamp defaults to
-`{latest PyPI activity-browser}-stand-alone`. See [`packaging/README.md`](../../packaging/README.md)
+**Purpose:** Builds stand-alone Activity Hub packages with PyInstaller (onedir) and
+uploads the platform installers. The default version comes from `VERSION.txt`.
+See [`packaging/README.md`](../../packaging/README.md)
 and ADR-0016 (Mac micromamba / umfpack).
 
 **Branch note:** Auto-runs on PRs into **`main`**. For ad-hoc / stand-alone cuts, prefer **Run workflow**
@@ -202,7 +203,7 @@ Prefer **Run workflow** with branch **`dev`** so GitHub uses the full workflow f
 ### Dispatch inputs
 - `build_run_id` — optional; empty = latest successful Build Executable on `source_branch`
 - `source_branch` — default `dev` (required input)
-- `ab_version` — optional; empty = PyPI latest
+- `ab_version` — optional expected version; empty = version of the selected build
 
 ### Permissions
 - `contents: write`, `actions: read`

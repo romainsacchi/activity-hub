@@ -3,10 +3,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-VERSION="${1:?Usage: create-dmg.sh <version>}"
+VERSION="${1:-$(<"$ROOT/VERSION.txt")}"
 APP_PATH="${ROOT}/dist/Activity Hub.app"
 OUT_DIR="${ROOT}/dist/installers"
-DMG_NAME="ActivityBrowser-${VERSION}-macos-arm64.dmg"
+DMG_NAME="ActivityHub-${VERSION}-macos-arm64.dmg"
 STAGING="${ROOT}/dist/dmg-staging"
 
 if [[ ! -d "$APP_PATH" ]]; then
@@ -20,7 +20,7 @@ cp -R "$APP_PATH" "$STAGING/"
 ln -sf /Applications "$STAGING/Applications"
 
 # Copy dependency freeze next to the app inside the DMG when present.
-FREEZE_SRC="${ROOT}/dist/ActivityBrowser-${VERSION}-macos-arm64-dependencies.txt"
+FREEZE_SRC="${ROOT}/dist/ActivityHub-${VERSION}-macos-arm64-dependencies.txt"
 if [[ -f "$FREEZE_SRC" ]]; then
   cp "$FREEZE_SRC" "$STAGING/dependencies.txt"
 fi

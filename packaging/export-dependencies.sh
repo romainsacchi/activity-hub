@@ -6,7 +6,7 @@ OUT_PATH="${1:?Usage: export-dependencies.sh <output-path>}"
 mkdir -p "$(dirname "$OUT_PATH")"
 
 {
-  echo "# Activity Browser stand-alone build — bundled dependency versions"
+  echo "# Activity Hub stand-alone build — bundled dependency versions"
   echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
   echo "#"
   if [[ -n "${ACTIVITY_HUB_BUILD_PYTHON:-}" ]]; then
