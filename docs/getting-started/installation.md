@@ -50,9 +50,17 @@ Select **Open output** on a saved assessment or import receipt to view it in its
 
 Manage startup packages under **Settings → Python packages**. Restart Activity Hub after saving to see which packages loaded. Choose **CLIC** in the sidebar to browse and import datasets. This workspace is available even if your package list still includes CLIC’s desktop activation module.
 
-In CLIC, choose a search field or filter the catalogue by its result columns. Select a dataset name to review the exact version, its license, and its metadata before adding it. Turning on **Exclude non-commercial licenses** removes matching versions from your selection.
+In CLIC, combine **Dataset name**, **Author**, and **CLIC project**. Open **More filters** to narrow the search. Select **Search catalogue** to apply the search and filters. Scroll the results table to browse the current page. The matching count and sort order cover all pages. The default order is **Dataset name A–Z**.
 
-Enter a CLIC export token for a single export or select **Remember CLIC token** to save it in the operating system credential store. Select **Use saved CLIC token** to reuse a token saved by Activity Hub or the former desktop plugin. **Forget saved CLIC token** removes it from the store.
+Select a dataset name to preview its source details and license. If it has older published versions, choose one under **Published version**. The exact version and **Add version** stay in view as you scroll the preview. Activity Hub remembers the import selection and last applied search for each Brightway Project across restarts. Turning on **Exclude non-commercial licenses** removes affected versions from the import selection. If a saved version becomes unavailable, remove it or select a replacement before preparing an export.
+
+Choose **Add to comparison** in the preview or in **Selected versions**, then open **Compare versions** to compare two or three published versions. Each Brightway Project remembers its own comparison picks. Check the table for metadata differences and the background recorded by each source.
+
+Use **Prepare inventory** to choose the local technosphere and linked biosphere. **Background details** holds the manual release and model fields. For ecoinvent 3.10 cutoff exports, CLIC uses release 3.10.1. Select a local 3.10.1 cutoff database, or open **Manage databases → Import ecoinvent** to bring that release into the Project.
+
+Open **Connection** to enter a CLIC export token or use a saved one. **Remember token** saves it in the operating system credential store, and **Forget token** removes it. **Use saved CLIC token** also works with credentials saved by the former desktop plugin.
+
+The **Import summary** shows the exact versions, background, destination, and unresolved links for the prepared inventory. Review the links and destination name, then choose **Publish reviewed inventory**. If you change the draft, choose **Prepare new review** for the new inputs or **Publish this review** to use the captured inputs. If a background database changes after preparation, choose **Prepare new review** to check the inventory against the updated database. After publication, **Open published inventory** opens the new database. If a matching import already exists, you can open it or deliberately **Publish a separate copy** with a new name. Select an unfinished export under **Pending export** to see its original inputs and resume it.
 
 Set `PREMISE_KEY` in the environment where you start Activity Hub to use encrypted IAM files. When a supported scenario is missing, Premise downloads it when you select **Prepare scenario**. Use **IAM data folder** to choose the directory where Premise reads and downloads the files.
 

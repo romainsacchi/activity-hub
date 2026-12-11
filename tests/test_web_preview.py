@@ -5556,6 +5556,29 @@ def test_edges_reopens_original_assessment_and_relinks_by_digest(browser_session
         assert json.load(reply) == reopened
 
 
+@pytest.mark.skipif(not os.environ.get("AB_TEST_CLIC_BROWSER"), reason="run with the Playwright browser fixture")
+def test_clic_catalogue_browser_across_projects_and_restart(preview_environment):
+    from runpy import run_path
+
+    from playwright.sync_api import sync_playwright
+
+    env, log = preview_environment
+    guard = install_clic_fixture(env)
+    env["AB_TEST_CLIC_CATALOGUE_PAGED"] = "1"
+    guard.with_name("server-ready").touch()
+    with guard.open("a", encoding="utf-8") as stream:
+        stream.write("\nif '--web' in sys.argv:\n"
+                     "    from activity_browser.bwutils.clic_core import credentials\n"
+                     "    credentials.load_token = lambda: ''\n")
+    smoke = run_path(str(Path(__file__).resolve().parents[1] / "packaging" / "smoke-web.py"))
+    with sync_playwright() as playwright:
+        browser = getattr(playwright, os.environ["AB_TEST_CLIC_BROWSER"]).launch()
+        try:
+            smoke["check_clic_catalogue_redesign"](browser, partial(running_preview, env, log), guard.parent)
+        finally:
+            browser.close()
+
+
 def test_clic_resume_review_publish_and_receipt(preview_environment):
     env, log = preview_environment
     keyring_file = log.with_name("fake-keyring")
@@ -5570,6 +5593,37 @@ def test_clic_resume_review_publish_and_receipt(preview_environment):
         )
     with running_preview(env, log) as url:
         context = select_project(url, "CLIC fixtures")
+        validation = {
+            **context, "operation": "validate-background", "technosphere": "ecoinvent-3.10.1-cutoff",
+            "biosphere": "clic-biosphere", "ecoinvent_version": "3.10", "system_model": "cutoff",
+        }
+        with browser_request(url, "/api/workspace/clic", validation) as reply:
+            assert json.load(reply)["target"] == {"family": "ecoinvent", "version": "3.10.1", "system_model": "cutoff"}
+        for override, field in (({"biosphere": "ecoinvent-3.12-cutoff"}, "biosphere"),
+                                ({"ecoinvent_version": "3.11"}, "target"),
+                                ({"technosphere": "ecoinvent-3.10-cutoff"}, "technosphere")):
+            with browser_request(url, "/api/workspace/clic", {**validation, **override}) as reply:
+                invalid = json.load(reply)
+                assert "target" not in invalid and invalid["field"] == field and invalid["error"]
+        for identifier in (41, 42, 43, 41):
+            with browser_request(url, "/api/workspace/clic", {**context, "operation": "compare-version",
+                                 "version": {"id": identifier, "token": "excluded fixture field"}}) as reply:
+                draft = json.load(reply)
+        assert draft["comparison"] == [{"id": identifier} for identifier in (41, 42, 43)]
+        assert draft["versions"] == []
+        for invalid_id in (False, 0, "44", 44):
+            with pytest.raises(HTTPError, match="400"):
+                browser_request(url, "/api/workspace/clic", {**context, "operation": "compare-version",
+                                "version": {"id": invalid_id}})
+        outside = select_project(url, "Alpine materials")
+        with browser_request(url, "/api/workspace/clic") as reply:
+            assert json.load(reply)["draft"]["comparison"] == []
+        with pytest.raises(HTTPError, match="409"):
+            browser_request(url, "/api/workspace/clic", {**outside, "revision": outside["revision"] - 1,
+                            "operation": "remove-comparison-version", "id": 41})
+        context = select_project(url, "CLIC fixtures")
+        with browser_request(url, "/api/workspace/clic", {**context, "operation": "remove-comparison-version", "id": 42}) as reply:
+            assert json.load(reply)["comparison"] == [{"id": 41}, {"id": 43}]
         with browser_request(url, "/api/workspace/clic", {**context, "operation": "remember-token",
                              "token": " synthetic-token "}) as reply:
             assert json.load(reply) == {"saved": True}
@@ -5578,6 +5632,8 @@ def test_clic_resume_review_publish_and_receipt(preview_environment):
         receipt_id, saved = publish_clic_fixture(url, env, use_saved_token=True)
     with running_preview(env, log) as url:
         select_project(url, "CLIC fixtures")
+        with browser_request(url, "/api/workspace/clic") as reply:
+            assert json.load(reply)["draft"]["comparison"] == [{"id": 41}, {"id": 43}]
         with browser_request(url, f"/api/output?id={receipt_id}") as reply:
             receipt = json.load(reply)
         assert receipt["result"] == saved
@@ -5594,14 +5650,19 @@ def test_clic_resume_review_publish_and_receipt(preview_environment):
         assert not keyring_file.exists()
 
 
-def publish_clic_fixture(url, env, *, use_saved_token=False):
-    context = select_project(url, "CLIC fixtures")
+def install_clic_fixture(env):
     guard = Path(env["ACTIVITY_HUB_TEST_JOB_GATE"]).with_name("sitecustomize.py")
     shim = Path(__file__).with_name("fixtures").joinpath("clic_workspace_http.py").resolve()
     with guard.open("a", encoding="utf-8") as stream:
         stream.write(f"\nif os.environ.get('ACTIVITY_HUB_WORKER') == '1':\n"
                      f"    import runpy\n    os.environ['AB_TEST_CLIC_SERVER_READY'] = str(gate.with_name('server-ready'))\n"
                      f"    runpy.run_path({str(shim)!r})\n")
+    return guard
+
+
+def publish_clic_fixture(url, env, *, use_saved_token=False):
+    context = select_project(url, "CLIC fixtures")
+    guard = install_clic_fixture(env)
     catalogue = complete_job(url, "/api/workspace/clic", {**context, "operation": "catalogue"})
     version = catalogue["result"]["catalogue"]["results"][0]
     assert version["id"] == 42
@@ -5658,7 +5719,36 @@ def publish_clic_fixture(url, env, *, use_saved_token=False):
     assert saved["destination_database"] == "Synthetic foreground"
     assert saved["completed_at"]
     with browser_request(url, f"/api/job?id={review['id']}") as reply:
-        assert json.load(reply)["result"]["existing"] == "Synthetic foreground"
+        published = json.load(reply)["result"]
+        assert published["existing"] == published["publishedDatabase"] == "Synthetic foreground"
+    with pytest.raises(HTTPError, match="409") as repeated:
+        browser_request(url, "/api/workspace/publish", {**context, "id": review["id"], "names": ["Unintended duplicate"]})
+    assert json.load(repeated.value)["code"] == "clic-inventory-already-published"
+    with pytest.raises(HTTPError, match="409"):
+        browser_request(url, "/api/workspace/publish", {**context, "id": review["id"], "names": ["Unintended duplicate"],
+                        "copy_of": "Different inventory"})
+    with browser_request(url, "/api/project") as reply:
+        assert "Unintended duplicate" not in {database["name"] for database in json.load(reply)["databases"]}
+    with browser_request(url, "/api/workspace/publish", {**context, "id": review["id"], "names": ["Intentional separate inventory"],
+                         "copy_of": "Synthetic foreground"}) as reply:
+        assert json.load(reply)["databases"] == ["Intentional separate inventory"]
+    with browser_request(url, f"/api/job?id={review['id']}") as reply:
+        assert json.load(reply)["result"]["publishedDatabase"] == "Intentional separate inventory"
+    background = request["technosphere"]
+    with browser_request(url, "/api/database/manage", {**context, "name": background, "operation": "readonly", "readOnly": False}):
+        pass
+    with browser_request(url, "/api/activities?" + urlencode({"database": background})) as reply:
+        provider, = json.load(reply)["activities"]
+    with browser_request(url, "/api/activity/manage", {**context, "operation": "edit", "id": provider["id"],
+                         "comment": "Edited the provider of the old CLIC review."}):
+        pass
+    with browser_request(url, f"/api/job?id={review['id']}") as reply:
+        assert json.load(reply)["result"]["backgroundChanged"] is True
+    with pytest.raises(HTTPError, match="409") as stale:
+        browser_request(url, "/api/workspace/publish", {
+            **context, "id": review["id"], "names": ["Stale copy"], "copy_of": "Synthetic foreground",
+        })
+    assert json.load(stale.value)["code"] == "clic-background-changed"
     return receipt["id"], saved
 
 

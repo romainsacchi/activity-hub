@@ -22,6 +22,30 @@ An explicit transfer of selected inputs or a **Project output** between **Worksp
 
 A **Database**, tool package, or saved result registered with a **Project** and associated with its origin and inputs.
 
+### CLIC dataset
+
+A life cycle inventory in the Curated Life cycle Inventory Collection with a stable catalogue identity. A dataset can have multiple **CLIC published versions**.
+
+### CLIC published version
+
+A published revision of a **CLIC dataset** with its own version number and CLIC ID. Activity Hub imports the published version selected by the user.
+
+### CLIC project
+
+A source research project credited on a **CLIC published version**, identified in the catalogue by its name or acronym. A published version can credit more than one CLIC project.
+
+### CLIC selection
+
+The exact **CLIC published versions** chosen for import in a Brightway **Project**. The selection belongs to that Project across Activity Hub sessions.
+
+### CLIC comparison
+
+The exact **CLIC published versions** a practitioner has chosen to inspect side by side. A comparison belongs to a Brightway **Project** across Activity Hub sessions and serves as a separate set of versions from the **CLIC selection** for import.
+
+### CLIC import review
+
+A prepared CLIC export in its originating Brightway **Project**, tied to the exact **CLIC published versions** and local background used for preparation. It exposes the inventory and its linking issues before publication.
+
 ### TRAILS package
 
 A package containing year-specific inventory matrices for one model and pathway, with information about the timing of exchanges for assessment in TRAILS.

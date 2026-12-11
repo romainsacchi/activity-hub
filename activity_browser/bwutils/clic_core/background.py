@@ -16,6 +16,12 @@ MODELS = {"cutoff", "consequential"}
 CUTOFF_ALIASES = {"3.9": "3.9.1", "3.10": "3.10.1"}
 
 
+class BackgroundCompatibilityError(ValueError):
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
 @dataclass(frozen=True)
 class EcoinventProfile:
     version: str
@@ -32,13 +38,6 @@ class EcoinventProfile:
             "version": self.version,
             "system_model": self.model,
         }
-
-
-@dataclass(frozen=True)
-class BackgroundSuggestion:
-    technosphere: str
-    biosphere: str
-    profile: EcoinventProfile
 
 
 def ecoinvent_profile(database: str) -> EcoinventProfile | None:
@@ -82,39 +81,48 @@ def _export_profile_error(profile: EcoinventProfile) -> str:
         return f"CLIC does not offer {profile.model} as an ecoinvent export target."
     if profile.model == "cutoff" and profile.version in CUTOFF_ALIASES:
         resolved = CUTOFF_ALIASES[profile.version]
-        return f"CLIC exports ecoinvent {resolved} for {profile.version} cutoff. Use a matching local release."
+        return (f"This database is identified as {profile.label}. CLIC’s cutoff export uses ecoinvent {resolved}. "
+                f"Select or import ecoinvent {resolved} cutoff in this Project and use its linked biosphere.")
     return ""
 
 
-def suggest_backgrounds() -> dict[str, BackgroundSuggestion]:
-    suggestions = {}
-    for name in bd.databases:
-        profile = ecoinvent_profile(name)
-        if profile is None or _export_profile_error(profile):
-            continue
-        biospheres = linked_biospheres(name)
-        if len(biospheres) == 1:
-            suggestions[name] = BackgroundSuggestion(name, biospheres[0], profile)
-    return suggestions
+def background_options() -> tuple[dict, dict[str, str]]:
+    options = {}
+    issues = {}
+    for name, metadata in bd.databases.items():
+        if metadata.get("backend", "sqlite") == "sqlite" and (profile := ecoinvent_profile(name)) is not None:
+            if error := _export_profile_error(profile):
+                issues[name] = error
+            else:
+                options[name] = {"profile": profile.target, "biospheres": linked_biospheres(name)}
+    return options, issues
 
 
 def choose_target(
     technosphere: str, biosphere: str, version: str, model: str
 ) -> dict[str, str]:
     if not VERSION.fullmatch(version) or model not in MODELS:
-        raise ValueError("Enter the ecoinvent release and select its system model.")
-    requested = EcoinventProfile(version, model)
-    if error := _export_profile_error(requested):
-        raise ValueError(error)
+        raise BackgroundCompatibilityError("target", "Enter the ecoinvent release and select its system model.")
     local = ecoinvent_profile(technosphere)
+    resolved = CUTOFF_ALIASES.get(version, version) if model == "cutoff" else version
+    requested = EcoinventProfile(resolved, model)
+    if local is not None and (error := _export_profile_error(local)):
+        raise BackgroundCompatibilityError("technosphere", error)
     if local is not None and local != requested:
-        raise ValueError(
+        raise BackgroundCompatibilityError(
+            "target",
             f"The selected database identifies itself as {local.label}. Match the CLIC target or choose a different database."
+        )
+    if local is None and version != resolved:
+        raise BackgroundCompatibilityError(
+            "target",
+            f"CLIC resolves ecoinvent {version} cutoff to {resolved}. Verify the local release and enter {resolved} explicitly."
         )
     if local is not None:
         linked = linked_biospheres(technosphere)
         if linked and biosphere not in linked:
-            raise ValueError(
+            raise BackgroundCompatibilityError(
+                "biosphere",
                 f"Choose a biosphere database linked by {technosphere} ({', '.join(linked)})."
             )
     return requested.target

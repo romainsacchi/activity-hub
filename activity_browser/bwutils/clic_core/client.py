@@ -31,6 +31,10 @@ class ClicError(RuntimeError):
     """A CLIC operation could not be completed."""
 
 
+class ClicNotFound(ClicError):
+    """CLIC no longer has a public record for this identity."""
+
+
 class ExportDeferred(Exception):
     """The user stopped waiting for a saved CLIC export job."""
 
@@ -43,7 +47,7 @@ def has_noncommercial_license(version: dict) -> bool:
     return (version.get("selected_license") or "").startswith("CC-BY-NC-")
 
 
-def _matches_columns(version: dict, filters: Mapping[str, tuple[str, bool]]) -> bool:
+def matches_columns(version: dict, filters: Mapping[str, tuple[str, bool]]) -> bool:
     for field, (term, exclude) in filters.items():
         value = str(version.get(field) or "").casefold()
         matches = term in value if field == "name" else term == value
@@ -131,11 +135,20 @@ class ClicClient:
                 version
                 for version in latest_versions
                 if (not exclude_noncommercial or not has_noncommercial_license(version))
-                and _matches_columns(version, filters)
+                and matches_columns(version, filters)
             ]
             if matches or not result["next" if direction > 0 else "previous"]:
                 return {**result, "results": matches}
             page = result["page"] + direction
+
+    def catalogue_page(self, parameters):
+        return self._request("GET", "/api/datasets/", params=parameters)
+
+    def published_version(self, version_id):
+        return self._request("GET", f"/api/versions/{version_id}/")
+
+    def dataset_versions(self, slug):
+        return self._request("GET", f"/api/datasets/{quote(slug, safe='')}/")
 
     def export(
         self,
@@ -332,10 +345,12 @@ class ClicClient:
                 "Could not reach CLIC. Check the connection and try again."
             ) from None
 
+        if response.status_code == 404:
+            raise ClicNotFound("CLIC returned HTTP 404.")
         if response.status_code in {401, 403}:
-            raise ClicError(
-                "Check that your CLIC token is valid and has inventory download access."
-            )
+            message = ("Check that your CLIC token is valid and has inventory download access."
+                       if token else "CLIC denied access to this public catalogue record.")
+            raise ClicError(message)
         if not response.ok or 300 <= response.status_code < 400:
             detail = ""
             if response.status_code == 422:

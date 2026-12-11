@@ -7,8 +7,16 @@ from uuid import uuid4
 import bw2data as bd
 
 
+class SourceDatabaseChanged(ValueError):
+    pass
+
+
 def database_revisions(names):
     return {name: bd.databases[name].get("modified") for name in names if name in bd.databases}
+
+
+def source_databases_changed(revisions):
+    return database_revisions(revisions) != revisions
 
 
 def publish_databases(project, staged, names, revisions, provenance):
@@ -21,8 +29,8 @@ def publish_databases(project, staged, names, revisions, provenance):
     for name in names:
         if name in bd.databases:
             raise ValueError(f"{name!r} already exists. Choose another name.")
-    if database_revisions(revisions) != revisions:
-        raise ValueError("A source database changed. Prepare and review the inventory again.")
+    if source_databases_changed(revisions):
+        raise SourceDatabaseChanged("A source database changed. Prepare and review the inventory again.")
 
     created = []
     try:

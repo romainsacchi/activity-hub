@@ -20,6 +20,7 @@ STATIC = {
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/workspace-clic.js": ("workspace-clic.js", "text/javascript; charset=utf-8"),
+    "/workspace-clic-comparison.js": ("workspace-clic-comparison.js", "text/javascript; charset=utf-8"),
     "/d3.js": (Path(__file__).parent.parent / "static/javascript/d3.js", "text/javascript; charset=utf-8"),
     "/icons/hub.png": (ICONS / "main/activityhub-slate-vermilion.png", "image/png"),
     "/icons/activity-browser.png": (ICONS / "main/activitybrowser.png", "image/png"),
@@ -683,6 +684,8 @@ class HubRequest(BaseHTTPRequestHandler):
                 case "GET", "/api/workspace/clic":
                     from .workspaces import list_clic
 
+                    if "project" in query:
+                        self.server.project.require_project(query["project"], int(query["revision"]))
                     data = list_clic()
                 case "POST", "/api/workspace/clic":
                     from .workspaces import start_clic

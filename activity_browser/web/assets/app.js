@@ -2262,19 +2262,20 @@ function edgesResults(result) {
   return panel(`Regionalized results · edges ${result.version}`, content);
 }
 
-function openClic() {
+function openClic(review) {
   showClic({
-    liveWorkspace, currentProjectIdentity: () => project?.identity, node, workspaceChoices,
+    liveWorkspace, currentProjectIdentity: () => project && JSON.stringify([project.directory, project.identity]), node, workspaceChoices,
     settingsField, settingCheckbox, workspaceField, projectChoice, button, openDatabase, table, panel,
-    runAnalysis, request, projectContext, externalLink, inventoryReview, showMessage, workspaceColumns,
-  });
+    runAnalysis, request, projectContext, externalLink, inventoryReview, showMessage,
+    openDatabaseManager: () => navigate('database-manager'),
+  }, review?.result?.workspace === 'CLIC' ? review : undefined);
 }
 
-function receiptDetails(receipt) {
+function receiptDetails(receipt, includeDestination = true) {
   const content = node('div');
   const details = node('dl', 'output-metadata');
   for (const [label, value] of [
-    ['Destination database', receipt.destination_database],
+    ['Destination database', includeDestination && receipt.destination_database],
     ['Technosphere database', receipt.technosphere_database],
     ['Biosphere database', receipt.biosphere_database],
     ['Selected versions', receipt.root_version_ids?.join(', ')],
@@ -2289,43 +2290,95 @@ function receiptDetails(receipt) {
   return content;
 }
 
-function inventoryReview(job) {
+function inventoryReview(job, onReviewChange, clicSummary) {
   const value = job.result;
   const content = node('div');
-  if (value.receipt) content.append(receiptDetails(value.receipt));
+  const reviewPanel = panel(`${value.workspace || 'Prepared inventory'} · ${value.version}`, content);
+  const clic = value.workspace === 'CLIC';
+  const matching = clic ? value.existing : null;
+  const actionArea = clicSummary?.actions || content;
+  const updateReview = next => {
+    if (onReviewChange) onReviewChange(next);
+    else reviewPanel.replaceWith(inventoryReview(next));
+  };
+  if (value.receipt) content.append(receiptDetails(value.receipt, !clic));
   if (value.issues?.length) {
-    content.append(node('p', 'empty', `${value.issues.length} unresolved links. Resolve them before publishing.`));
+    const issues = node('h3', 'empty', `${value.issues.length} unresolved links. Resolve them before publishing.`);
+    issues.tabIndex = -1;
+    content.append(issues);
     content.append(table(Object.keys(value.issues[0]), value.issues.map(item => Object.values(item))));
+    if (clicSummary) actionArea.append(button('View unresolved links', () => {
+      clicSummary.details.open = true;
+      issues.focus();
+    }));
   }
-  if (value.existing) content.append(button('Open matching import', () => openDatabase(value.existing), 'quiet-button'));
-  if (value.databases?.length && !value.issues?.length) {
+  if (value.existing) {
+    const destination = value.publishedDatabase || value.existing;
+    const open = button(value.publishedDatabase ? 'Open published inventory' : 'Open matching import',
+      () => openDatabase(destination), clic ? 'primary-button' : 'quiet-button');
+    if (clic) open.dataset.clicReviewAction = '';
+    if (matching) {
+      const completed = node('div', 'graph-controls clic-publication', node('p', 'muted',
+        value.publishedDatabase ? `Published as ${destination}.` : `Matching import: ${matching}.`));
+      completed.append(open);
+      actionArea.append(completed);
+    } else content.append(open);
+  }
+  if (value.databases?.length && !value.issues?.length && !value.backgroundChanged) {
     const form = node('form', 'project-form');
     const names = value.databases.map((database, index) => {
       const field = node('input');
-      field.value = value.databases.length === 1 ? value.suggestion || database.name : database.name;
-      if (value.existing && field.value === value.existing) field.value += ' copy';
+      if (!matching) {
+        field.value = value.databases.length === 1 ? value.suggestion || database.name : database.name;
+        if (value.existing && field.value === value.existing) field.value += ' copy';
+      }
       field.required = true;
-      form.append(settingsField(`${database.activities ?? ''} Activities · Database ${index + 1}`, field));
+      if (clicSummary) field.addEventListener('input', clicSummary.updateDestination);
+      form.append(settingsField(matching ? 'New copy database name' : clic ? 'Destination database' :
+        `${database.activities ?? ''} Activities · Database ${index + 1}`, field));
       return field;
     });
-    const publish = node('button', 'primary-button', 'Publish reviewed inventory');
+    const publish = node('button', 'primary-button', matching ? 'Publish copy' : 'Publish reviewed inventory');
+    if (clic && !matching) publish.dataset.clicReviewAction = '';
     publish.type = 'submit';
     form.append(publish);
     form.addEventListener('submit', async event => {
       event.preventDefault();
+      if (publish.disabled) return;
+      let published = false;
       publish.disabled = true;
       try {
-        const data = await request('workspace/publish', { ...projectContext(), id: job.id, names: names.map(field => field.value) });
+        const data = await request('workspace/publish', { ...projectContext(), id: job.id, names: names.map(field => field.value),
+          ...(matching ? { copy_of: matching } : {}) });
+        published = true;
         project = data.project;
         projectChannel.postMessage('published-inventory');
+        if (clic) updateReview({ ...job, result: { ...value, existing: matching || data.databases[0],
+          publishedDatabase: data.databases[0] } });
         showMessage(`Published ${data.databases.join(', ')}.`);
         navigate('outputs');
-      } catch (error) { showMessage(error.message, true); }
-      finally { publish.disabled = false; }
+      } catch (error) {
+        showMessage(error.message, true);
+        if (error.code === 'clic-background-changed') {
+          updateReview({ ...job, result: { ...value, backgroundChanged: true } });
+        } else if (error.code === 'clic-inventory-already-published') {
+          try {
+            const current = await request(`job?id=${encodeURIComponent(job.id)}`);
+            if (reviewPanel.isConnected && current.result) updateReview(current);
+          } catch (refreshError) { showMessage(refreshError.message, true); }
+        }
+      } finally {
+        publish.disabled = clic && published;
+      }
     });
-    content.append(form);
+    if (matching) {
+      const copy = node('details', 'clic-publication-copy', node('summary', '', 'Publish a separate copy'));
+      copy.append(form);
+      if (clicSummary) copy.addEventListener('toggle', clicSummary.updateDestination);
+      actionArea.append(copy);
+    } else actionArea.append(form);
   }
-  return panel(`${value.workspace || 'Prepared inventory'} · ${value.version}`, content);
+  return reviewPanel;
 }
 
 const workspacePages = {
@@ -13049,7 +13102,9 @@ async function refreshJobs(sequence) {
                 else openMonteCarlo(details);
               }
             } else if (job.kind === 'workspace') {
-              if (details.result.output && (details.result.results || details.result.tables)) {
+              if (details.result.workspace === 'CLIC' && details.result.receipt) {
+                openClic(details);
+              } else if (details.result.output && (details.result.results || details.result.tables)) {
                 await openSavedReport(details.result.output, true);
               } else {
                 workspacePage(details.setup, details.project);

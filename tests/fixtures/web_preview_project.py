@@ -104,18 +104,21 @@ def create_project(suppliers):
     bd.databases["Future inventory"]["workspace_provenance"] = {"Tool": "Premise", "Source database": "inventory"}
     bd.databases.flush()
     bd.projects.set_current("CLIC fixtures", update=False)
-    background, bio = "ecoinvent-3.12-cutoff", "clic-biosphere"
-    supply, carbon = (background, "supplier"), (bio, "flow")
+    bio = "clic-biosphere"
+    carbon = (bio, "flow")
     bd.Database(bio).write({
         carbon: {"name": "Carbon dioxide", "categories": ("air",), "unit": "kilogram", "type": "emission"},
     })
-    bd.Database(background).write({
-        supply: {"name": "Test supply", "reference product": "input", "location": "CH", "unit": "kilogram",
-                 "type": "processwithreferenceproduct", "exchanges": [
-                     {"input": supply, "amount": 1, "type": "production"},
-                     {"input": carbon, "amount": 3, "type": "biosphere"},
-                 ]},
-    })
+    for release in ("3.12", "3.10", "3.10.1"):
+        background = f"ecoinvent-{release}-cutoff"
+        supply = (background, "supplier")
+        bd.Database(background).write({
+            supply: {"name": "Test supply", "reference product": "input", "location": "CH", "unit": "kilogram",
+                     "type": "processwithreferenceproduct", "exchanges": [
+                         {"input": supply, "amount": 1, "type": "production"},
+                         {"input": carbon, "amount": 3, "type": "biosphere"},
+                     ]},
+        })
 
 
 def create_results_cases():

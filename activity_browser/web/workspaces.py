@@ -1,8 +1,10 @@
 """Run local Activity Hub tools and record their originating Project outputs."""
 
 from dataclasses import asdict
+import json
 from pathlib import Path
 from shutil import copy2
+from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 import bw2data as bd
@@ -11,8 +13,10 @@ from activity_browser.bwutils.commontasks import get_fu_label, refresh_node, ref
 from activity_browser.bwutils.lca_inputs import demand_as_product_ids
 from activity_browser.bwutils.workspace_outputs import file_identity, record_output
 from activity_browser.bwutils.workspace_publication import (
+    SourceDatabaseChanged,
     database_revisions,
     publish_databases,
+    source_databases_changed,
 )
 from activity_browser.bwutils.workspace_resources import WORKSPACE_RESOURCES
 
@@ -24,6 +28,33 @@ CLIC_SEARCH_FIELDS = {
     "classification_node", "publication_year", "inventory_reference_year",
 }
 CLIC_FILTER_COLUMNS = {"name", "location", "semantic_version", "id"}
+CLIC_SORT_ORDERS = {"name_asc", "name_desc", "newest", "oldest"}
+
+
+def clic_catalogue_criteria(values):
+    fields = values.get("fields", {})
+    filters = values.get("column_filters", {})
+    sort = values.get("sort", "name_asc")
+    if not isinstance(fields, dict) or any(key not in CLIC_SEARCH_FIELDS or not isinstance(term, str)
+                                         for key, term in fields.items()):
+        raise ValueError("Choose supported CLIC search fields.")
+    if not isinstance(filters, dict) or any(
+        key not in CLIC_FILTER_COLUMNS or not isinstance(rule, list) or len(rule) != 2
+        or not isinstance(rule[0], str) or not isinstance(rule[1], bool) for key, rule in filters.items()
+    ):
+        raise ValueError("Choose valid CLIC catalogue filters.")
+    if not isinstance(sort, str) or sort not in CLIC_SORT_ORDERS:
+        raise ValueError("Choose a CLIC catalogue sort order.")
+    terms = {key: term.strip() for key, term in fields.items() if term.strip()}
+    for key in ("publication_year", "inventory_reference_year"):
+        if key not in terms:
+            continue
+        year = terms[key].lstrip("0")
+        if not year.isascii() or not year.isdecimal() or len(year) > 4:
+            raise ValueError("Enter a year between 1 and 9999.")
+    return {"fields": terms, "sort": sort,
+            "column_filters": {key: [term.strip(), exclude] for key, (term, exclude) in filters.items() if term.strip()},
+            "exclude_noncommercial": values.get("exclude_noncommercial") is True}
 
 
 def info():
@@ -127,12 +158,91 @@ def pending_clic():
     return pending_exports(Path(bd.projects.dir) / "activity_browser" / "clic-pending-exports.json")
 
 
+def _clic_draft_path():
+    return Path(bd.projects.dir) / "activity_browser" / "clic-catalogue.json"
+
+
+def clic_draft():
+    draft = {"search": None, "versions": [], "comparison": []}
+    try:
+        draft.update(json.loads(_clic_draft_path().read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        pass
+    return draft
+
+
+def _edit_clic_draft(operation, values):
+    from activity_browser.bwutils.clic_core.client import MAX_EXPORT_VERSIONS, has_noncommercial_license
+
+    draft = clic_draft()
+    versions = draft["versions"]
+    removed = 0
+    if operation == "save-search":
+        draft["search"] = clic_catalogue_criteria(values)
+        if draft["search"]["exclude_noncommercial"]:
+            draft["versions"] = [item for item in versions if not has_noncommercial_license(item)]
+            removed = len(versions) - len(draft["versions"])
+    elif operation in {"select-version", "compare-version"}:
+        item = values.get("version")
+        if not isinstance(item, dict) or type(item.get("id")) is not int or item["id"] < 1:
+            raise ValueError("Choose an exact published CLIC version.")
+        identity = {
+            key: item[key] for key in ("name", "dataset_slug", "semantic_version")
+            if isinstance(item.get(key), str)
+        }
+        record = {"id": item["id"], **identity}
+        if operation == "compare-version":
+            chosen = draft["comparison"]
+            if all(saved["id"] != item["id"] for saved in chosen):
+                if len(chosen) >= 3:
+                    raise ValueError("Remove a version before adding another to the comparison.")
+                chosen.append(record)
+        else:
+            _select_clic_version(draft, item, record, MAX_EXPORT_VERSIONS, has_noncommercial_license)
+    elif operation == "remove-version":
+        draft["versions"] = [item for item in versions if item["id"] != values.get("id")]
+    elif operation == "clear-selection":
+        draft["versions"] = []
+    elif operation == "remove-comparison-version":
+        draft["comparison"] = [item for item in draft["comparison"] if item["id"] != values.get("id")]
+    path = _clic_draft_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(draft, stream, ensure_ascii=False)
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return {**draft, "removed": removed}
+
+
+def _select_clic_version(draft, item, record, limit, is_noncommercial):
+    if item.get("downloads_available") is not True:
+        raise ValueError("This version is unavailable to download.")
+    for key in ("selected_license", "selected_license_label"):
+        if isinstance(item.get(key), str):
+            record[key] = item[key]
+    record.update(downloads_available=True, noncommercial=is_noncommercial(record))
+    if (draft["search"] or {}).get("exclude_noncommercial") and record["noncommercial"]:
+        raise ValueError("This version is excluded by the license filter.")
+    versions = draft["versions"]
+    if all(saved["id"] != record["id"] for saved in versions):
+        if len(versions) >= limit:
+            raise ValueError(f"Select up to {limit} published versions for one export.")
+        versions.append(record)
+
+
 def list_clic():
-    from activity_browser.bwutils.clic_core.background import suggest_backgrounds
+    from activity_browser.bwutils.clic_core.background import background_options
     from activity_browser.bwutils.clic_core.records import imported_versions
 
+    options, issues = background_options()
     return {
-        "backgrounds": {name: asdict(item) for name, item in suggest_backgrounds().items()},
+        "draft": clic_draft(),
+        "backgrounds": options,
+        "background_issues": issues,
         "imported": imported_versions(),
         "pending": [{
             "id": item.identifier, "versions": item.plan.versions, "target": item.plan.target,
@@ -141,14 +251,43 @@ def list_clic():
     }
 
 
+def require_clic_background(technosphere, biosphere):
+    if technosphere == biosphere or any(
+        not isinstance(name, str) or name not in bd.databases or bd.Database(name).backend != "sqlite"
+        for name in (technosphere, biosphere)
+    ):
+        raise ValueError("Choose distinct classic SQLite technosphere and biosphere databases.")
+
+
+def validate_clic_background(values):
+    from activity_browser.bwutils.clic_core.background import BackgroundCompatibilityError, choose_target
+
+    tech, bio, version, model = (values.get(key) for key in ("technosphere", "biosphere", "ecoinvent_version", "system_model"))
+    require_clic_background(tech, bio)
+    if not isinstance(version, str) or not isinstance(model, str):
+        raise ValueError("Enter the ecoinvent release and select its system model.")
+    try:
+        return {"target": choose_target(tech, bio, version, model)}
+    except BackgroundCompatibilityError as error:
+        return {"error": str(error), "field": error.field}
+
+
 def start_clic(session, values):
     operation = values.get("operation")
+    if operation in {"save-search", "select-version", "remove-version", "clear-selection",
+                     "compare-version", "remove-comparison-version"}:
+        return _edit_clic_draft(operation, values)
     if operation in {"remember-token", "forget-token"}:
         return manage_clic_token(operation, values.get("token"))
+    if operation == "validate-background":
+        return validate_clic_background(values)
     if operation == "catalogue":
         page = values.get("page", 1)
         if type(page) is not int or page < 1:
             raise ValueError("Choose a valid CLIC catalogue page.")
+        if "fields" in values:
+            return session.jobs.start("workspace", "CLIC catalogue", {"tool": "clic", "operation": "search",
+                                      "page": page, **clic_catalogue_criteria(values)}, snapshot=False)
         field = values.get("field", "name")
         direction = values.get("direction", 1)
         filters = values.get("column_filters", {})
@@ -169,6 +308,20 @@ def start_clic(session, values):
     if operation == "version":
         return session.jobs.start("workspace", "CLIC published version", {"tool": "clic", "operation": "version",
                                   "url": values.get("url", "")}, snapshot=False)
+    if operation == "dataset-versions":
+        slug = values.get("slug")
+        if not isinstance(slug, str) or not slug or len(slug) > 300:
+            raise ValueError("Choose a CLIC dataset to preview.")
+        return session.jobs.start("workspace", "CLIC dataset preview", {"tool": "clic", "operation": operation,
+                                  "slug": slug}, snapshot=False)
+    if operation == "check-versions":
+        from activity_browser.bwutils.clic_core.client import MAX_EXPORT_VERSIONS
+
+        ids = values.get("ids")
+        if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_EXPORT_VERSIONS or any(type(i) is not int or i < 1 for i in ids):
+            raise ValueError("Choose exact published CLIC versions to check.")
+        return session.jobs.start("workspace", "Check CLIC versions", {"tool": "clic", "operation": operation,
+                                  "ids": list(dict.fromkeys(ids))}, snapshot=False)
     if operation not in {"export", "resume"}:
         raise ValueError("Choose a CLIC action.")
     session.jobs.collect()
@@ -200,12 +353,19 @@ def start_clic(session, values):
                       ecoinvent_version=item.plan.target["version"], system_model=item.plan.target["system_model"], status_url=item.status_url)
     else:
         config.update({key: values.get(key) for key in ("versions", "technosphere", "biosphere", "ecoinvent_version", "system_model")})
+        if values.get("use_selection") is True:
+            draft = clic_draft()
+            supplied = config["versions"]
+            if supplied != [item["id"] for item in draft["versions"]]:
+                raise ValueError("The CLIC selection changed. Review the current selection before exporting.")
+            config["versions"] = draft["versions"]
+            config["validate_versions"] = True
+            config["exclude_noncommercial"] = (draft["search"] or {}).get("exclude_noncommercial", False)
     versions = config["versions"]
     if not isinstance(versions, list) or not versions or any(not isinstance(item, dict) or type(item.get("id")) is not int for item in versions):
         raise ValueError("Choose exact published CLIC versions.")
     tech, bio = config["technosphere"], config["biosphere"]
-    if tech == bio or any(not isinstance(name, str) or name not in bd.databases or bd.Database(name).backend != "sqlite" for name in (tech, bio)):
-        raise ValueError("Choose distinct classic SQLite technosphere and biosphere databases.")
+    require_clic_background(tech, bio)
     project_dir = Path(bd.projects.dir)
     revisions = database_revisions((tech, bio))
     pending_file = project_dir / "activity_browser" / "clic-pending-exports.json"
@@ -264,11 +424,21 @@ def existing_clic(receipt):
 def clic_job_details(result):
     if result.get("workspace") != "CLIC" or not result.get("receipt"):
         return result
-    matching = existing_clic(result["receipt"]) if result.get("projectID") == bd.projects.dataset.id else None
-    return {**result, "existing": matching}
+    in_origin = result.get("projectID") == bd.projects.dataset.id
+    matching = existing_clic(result["receipt"]) if in_origin else None
+    published = result.get("published_clic")
+    destination = None
+    if in_origin and matching and published:
+        name, identifier = published
+        if bd.databases.get(name, {}).get("workspace_output_id") == identifier:
+            destination = name
+    background_changed = in_origin and source_databases_changed(result["backgroundRevisions"])
+    return {**result, "existing": matching, "publishedDatabase": destination, "backgroundChanged": background_changed}
 
 
 def publish_inventories(session, values):
+    from .project import ProjectConflict
+
     job = session.jobs.lookup(values.get("id"))
     job.collect()
     result = job.result or {}
@@ -282,8 +452,20 @@ def publish_inventories(session, values):
         raise ValueError("Give every inventory a unique destination database name.")
     names = [name.strip() for name in names]
     workspace = result["workspace"]
+    if workspace == "CLIC" and result.get("receipt"):
+        matching = existing_clic(result["receipt"])
+        copy_of = values.get("copy_of")
+        if matching != copy_of:
+            message = (f"This CLIC inventory is already published as {matching}. Open it or use Publish a separate copy."
+                       if matching else "The matching CLIC import changed. Reopen the review to publish the inventory.")
+            raise ProjectConflict(message, "clic-inventory-already-published")
     provenance = result.get("provenance") or {"CLIC receipt": result.get("receipt")}
-    published = publish_databases(Path(bd.projects.dir), staged, names, result["backgroundRevisions"], provenance)
+    try:
+        published = publish_databases(Path(bd.projects.dir), staged, names, result["backgroundRevisions"], provenance)
+    except SourceDatabaseChanged as error:
+        if workspace == "CLIC":
+            raise ProjectConflict(str(error), "clic-background-changed") from error
+        raise
     for name, identity in published:
         receipt = bd.databases[name].get("clic_import") if result.get("receipt") else None
         output_provenance = {**provenance, "CLIC receipt": receipt} if receipt else provenance
@@ -293,6 +475,8 @@ def publish_inventories(session, values):
             record_output(bd.projects.dir, title=f"{name} · Import receipt", workspace=workspace,
                           kind="Import receipt", version=result["version"], project_name=bd.projects.current,
                           result=receipt, provenance=output_provenance)
+            if workspace == "CLIC":
+                result["published_clic"] = (name, identity)
     session.activity_cache.clear()
     return {"databases": names, "project": session.summary()}
 
